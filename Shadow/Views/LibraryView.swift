@@ -34,7 +34,7 @@ struct LibraryView: View {
             VStack(spacing: 0) {
                 HStack {
                     TextField("Search titles and full text", text: $search)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.shadow)
                     Button {
                         importing = true
                     } label: {
@@ -45,7 +45,7 @@ struct LibraryView: View {
                 .padding(12)
 
                 if let message {
-                    Text(message).font(.caption).foregroundStyle(.secondary)
+                    Text(message).font(.sCaption).foregroundStyle(Theme.gray)
                         .padding(.horizontal, 12).padding(.bottom, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -56,7 +56,7 @@ struct LibraryView: View {
                     List(docs, id: \.id, selection: $selection) { doc in
                         DocumentRow(doc: doc).tag(doc.id)
                     }
-                    .listStyle(.inset)
+                    .listStyle(.inset).scrollContentBackground(.hidden)
                 }
             }
             .frame(minWidth: 280, idealWidth: 320, maxWidth: 420)
@@ -86,13 +86,14 @@ struct LibraryView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { importURLs(urls) }
         }
+        .navActions(.importDocument, perform: { importing = true }, seed: { search = $0 })
     }
 
     private var dropHint: some View {
         VStack(spacing: 12) {
-            Image(systemName: "tray.and.arrow.down").font(.system(size: 34)).foregroundStyle(.tertiary)
-            Text("Drop documents here").font(.headline)
-            Text("PDF, Word, text, Markdown and images (PNG, JPG, HEIC)").font(.caption).foregroundStyle(.secondary)
+            Image(systemName: "tray.and.arrow.down").font(.system(size: 34)).foregroundStyle(Theme.muted)
+            Text("Drop documents here").font(.sTitleM)
+            Text("PDF, Word, text, Markdown and images (PNG, JPG, HEIC)").font(.sCaption).foregroundStyle(Theme.gray)
             Button("Choose files…") { importing = true }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -114,14 +115,14 @@ struct DocumentRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).font(.title3).foregroundStyle(.secondary).frame(width: 22)
+            Image(systemName: icon).font(.sTitleL).foregroundStyle(Theme.gray).frame(width: 22)
             VStack(alignment: .leading, spacing: 3) {
                 Text(doc.title).lineLimit(2)
                 HStack(spacing: 6) {
                     Text(doc.importedAt.formatted(date: .abbreviated, time: .omitted))
                     if !doc.project.isEmpty { Text("· \(doc.project)") }
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.sCaption).foregroundStyle(Theme.gray)
                 statusLine
             }
         }
@@ -143,13 +144,13 @@ struct DocumentRow: View {
         case "extracting", "analyzing":
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
-                Text(doc.statusDetail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text(doc.statusDetail).font(.sMicro).foregroundStyle(Theme.gray).lineLimit(1)
             }
         case "analyzed":
             let count = doc.analysis?.tasks.count ?? 0
-            Text("\(count) task\(count == 1 ? "" : "s") found").font(.caption2).foregroundStyle(Theme.accent)
+            Text("\(count) task\(count == 1 ? "" : "s") found").font(.sMicro).foregroundStyle(Theme.accent)
         case "failed":
-            Text("Couldn’t read this file").font(.caption2).foregroundStyle(Theme.danger)
+            Text("Couldn’t read this file").font(.sMicro).foregroundStyle(Theme.danger)
         default:
             EmptyView()
         }
@@ -176,14 +177,10 @@ struct DocumentDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
                 .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
-            Picker("Section", selection: $tab) {
-                ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PillTabs(options: Tab.allCases, selection: $tab, title: { $0.rawValue })
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
-            Divider()
+            Hairline()
             content
         }
     }
@@ -193,19 +190,19 @@ struct DocumentDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Title", text: $doc.title)
-                .font(.title2.weight(.semibold))
+                .font(.sDisplay)
                 .textFieldStyle(.plain)
             HStack(spacing: 10) {
                 TextField("Project (e.g. Lune SDK)", text: $doc.project)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.shadow)
                     .frame(width: 220)
                 Text("\(doc.pages.count) \(doc.unitName.lowercased())(s) · \(FileStore.formattedSize(doc.sizeBytes))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.sCaption).foregroundStyle(Theme.gray)
                 if doc.ocrUsed { Pill(text: "Read with OCR", color: .blue) }
                 Spacer()
                 if doc.isBusy {
                     ProgressView().controlSize(.small)
-                    Text(doc.statusDetail).font(.caption).foregroundStyle(.secondary)
+                    Text(doc.statusDetail).font(.sCaption).foregroundStyle(Theme.gray)
                 } else {
                     Button {
                         Task {
@@ -218,11 +215,11 @@ struct DocumentDetailView: View {
                     } label: {
                         Label(doc.analysisData == nil ? "Analyse with AI" : "Re-analyse", systemImage: "sparkles")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.shadowPrimary)
                 }
             }
             if !doc.isBusy, !doc.statusDetail.isEmpty {
-                Text(doc.statusDetail).font(.caption).foregroundStyle(Theme.danger).textSelection(.enabled)
+                Text(doc.statusDetail).font(.sCaption).foregroundStyle(Theme.danger).textSelection(.enabled)
             }
         }
     }
@@ -259,7 +256,7 @@ struct DocumentDetailView: View {
             Toggle("Show unverified", isOn: $showUnverified)
                 .toggleStyle(.switch).controlSize(.mini)
         }
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.sCaption).foregroundStyle(Theme.gray)
     }
 
     @ViewBuilder
@@ -274,7 +271,7 @@ struct DocumentDetailView: View {
                 }
                 Card("Key points") {
                     let points = analysis.points.filter { showUnverified || $0.verified }
-                    if points.isEmpty { Text("No points found.").foregroundStyle(.secondary) }
+                    if points.isEmpty { Text("No points found.").foregroundStyle(Theme.gray) }
                     ForEach(points) { point in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(point.text).fixedSize(horizontal: false, vertical: true)
@@ -282,11 +279,11 @@ struct DocumentDetailView: View {
                                 QuoteBlock(quote: quote, page: point.page, unit: doc.unitName, verified: point.verified)
                             }
                         }
-                        if point.id != points.last?.id { Divider() }
+                        if point.id != points.last?.id { Hairline() }
                     }
                 }
                 Text("Analysed with \(analysis.model) on \(analysis.createdAt.shortDayTime)")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.sMicro).foregroundStyle(Theme.muted)
             }
         } else {
             noAnalysis
@@ -306,17 +303,17 @@ struct DocumentDetailView: View {
                     } label: {
                         Label("Add all verified tasks", systemImage: "plus.circle.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.shadowPrimary)
                     .disabled(!tasks.contains(where: \.verified))
-                    if let addedMessage { Text(addedMessage).font(.caption).foregroundStyle(.secondary) }
+                    if let addedMessage { Text(addedMessage).font(.sCaption).foregroundStyle(Theme.gray) }
                 }
                 Card("Tasks for you", subtitle: "Things this document asks you to do") {
-                    if tasks.isEmpty { Text("No tasks found in this document.").foregroundStyle(.secondary) }
+                    if tasks.isEmpty { Text("No tasks found in this document.").foregroundStyle(Theme.gray) }
                     ForEach(tasks) { item in
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(item.title).font(.body.weight(.medium))
-                                if !item.details.isEmpty { Text(item.details).font(.callout).foregroundStyle(.secondary) }
+                                Text(item.title).font(.sBodyStrong)
+                                if !item.details.isEmpty { Text(item.details).font(.sBodyS).foregroundStyle(Theme.gray) }
                                 HStack(spacing: 6) {
                                     if let owner = item.owner { Pill(text: "Owner: \(owner)", color: .purple) }
                                     if let due = item.due { Pill(text: "Due: \(due)", color: .blue) }
@@ -331,7 +328,7 @@ struct DocumentDetailView: View {
                                 addedMessage = n == 0 ? "“\(item.title)” is already in your list." : "Added “\(item.title)”."
                             }
                         }
-                        if item.id != tasks.last?.id { Divider() }
+                        if item.id != tasks.last?.id { Hairline() }
                     }
                 }
             }
@@ -357,7 +354,7 @@ struct DocumentDetailView: View {
                                         QuoteBlock(quote: quote, page: item.page, unit: doc.unitName, verified: item.verified)
                                     }
                                 }
-                                if item.id != group.last?.id { Divider() }
+                                if item.id != group.last?.id { Hairline() }
                             }
                         }
                     }
@@ -368,7 +365,7 @@ struct DocumentDetailView: View {
                         ForEach(other) { item in Text(item.text) }
                     }
                 }
-                if items.isEmpty { Text("No feedback for this document.").foregroundStyle(.secondary) }
+                if items.isEmpty { Text("No feedback for this document.").foregroundStyle(Theme.gray) }
             }
         } else {
             noAnalysis
@@ -400,10 +397,10 @@ struct DocumentDetailView: View {
                 accuracyNote
                 let screens = analysis.screens.filter { showUnverified || $0.verified }
                 Card("Screens and states to design", subtitle: "Screens come from the document; extra states are AI suggestions") {
-                    if screens.isEmpty { Text("No screens found.").foregroundStyle(.secondary) }
+                    if screens.isEmpty { Text("No screens found.").foregroundStyle(Theme.gray) }
                     ForEach(screens) { screen in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(screen.screen).font(.body.weight(.medium))
+                            Text(screen.screen).font(.sBodyStrong)
                             if !screen.states.isEmpty {
                                 FlowChips(items: screen.states)
                             }
@@ -411,7 +408,7 @@ struct DocumentDetailView: View {
                                 QuoteBlock(quote: quote, page: screen.page, unit: doc.unitName, verified: screen.verified)
                             }
                         }
-                        if screen.id != screens.last?.id { Divider() }
+                        if screen.id != screens.last?.id { Hairline() }
                     }
                 }
                 Button {
@@ -435,16 +432,16 @@ struct DocumentDetailView: View {
         } else {
             VStack(alignment: .leading, spacing: 18) {
                 Text("This is the exact text copied from the file. The AI only ever reads this.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.sCaption).foregroundStyle(Theme.gray)
                 ForEach(Array(doc.pages.enumerated()), id: \.offset) { index, page in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("\(doc.unitName) \(index + 1)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text("\(doc.unitName) \(index + 1)").font(.sCaptionStrong).foregroundStyle(Theme.gray)
                         Text(page.isEmpty ? "(no text on this \(doc.unitName.lowercased()))" : page)
-                            .font(.callout)
+                            .font(.sBodyS)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Divider()
+                    Hairline()
                 }
             }
         }
@@ -457,7 +454,7 @@ struct DocumentDetailView: View {
                 LabeledContent("Imported", value: doc.importedAt.shortDayTime)
                 LabeledContent("Size", value: FileStore.formattedSize(doc.sizeBytes))
                 LabeledContent("SHA-256 fingerprint") {
-                    Text(doc.sha256).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    Text(doc.sha256).font(.sMono).textSelection(.enabled)
                 }
                 HStack {
                     Button("Check it hasn’t changed") {
@@ -474,7 +471,7 @@ struct DocumentDetailView: View {
             }
             Card("What the fingerprint proves") {
                 Text("The SHA-256 fingerprint is unique to this exact file. If even one character changed, the fingerprint would be completely different. Anyone can recompute it from the original file to confirm it’s the same one you received.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.sBodyS).foregroundStyle(Theme.gray)
             }
         }
     }

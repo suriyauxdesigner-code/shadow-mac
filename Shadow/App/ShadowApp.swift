@@ -24,6 +24,16 @@ struct ShadowApp: App {
         .modelContainer(Persistence.container)
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 900)
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Search, jump or ask…") { AppNav.shared.showPalette = true }
+                    .keyboardShortcut("k", modifiers: .command)
+                Button("New note") { AppNav.shared.go(.notes, action: .newNote) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("Add documents…") { AppNav.shared.go(.library, action: .importDocument) }
+                    .keyboardShortcut("o", modifiers: .command)
+            }
+        }
 
         MenuBarExtra {
             MenuBarView()

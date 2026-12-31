@@ -195,3 +195,25 @@ func copyToClipboard(_ text: String) {
 extension Date {
     var shortDayTime: String { formatted(date: .abbreviated, time: .shortened) }
 }
+
+/// Thin progress bar (Figma progress track: soft2 track, green fill).
+struct ProgressBar: View {
+    var value: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.soft2)
+                Capsule().fill(Theme.accent).frame(width: max(6, geo.size.width * min(max(value, 0), 1)))
+            }
+        }
+        .frame(height: 6)
+    }
+}
+
+/// 1px divider in the Figma line colour.
+struct Hairline: View {
+    var body: some View {
+        Rectangle().fill(Theme.line).frame(height: 1)
+    }
+}

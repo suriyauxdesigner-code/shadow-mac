@@ -14,6 +14,8 @@ struct TodayView: View {
     @State private var weeklySheet: TextSheetItem?
     @State private var error: String?
     @State private var carriedMessage: String?
+    @FocusState private var planFocused: Bool
+    @Query private var docs: [StoredDocument]
 
     private var today: Date { Calendar.current.startOfDay(for: .now) }
 
@@ -44,8 +46,11 @@ struct TodayView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: "\(greeting), Suriya",
-                           subtitle: "\(Date.now.formatted(date: .complete, time: .omitted)) · \(space.title) space")
+                HStack(alignment: .top, spacing: 20) {
+                    heroCard.frame(maxWidth: .infinity)
+                    weekCard.frame(width: 400)
+                }
+                .fixedSize(horizontal: false, vertical: true)
 
                 if let error { ErrorBanner(message: error) { self.error = nil } }
 
@@ -66,9 +71,107 @@ struct TodayView: View {
             }
             .padding(28)
         }
+        .navActions(.focusPlan, perform: { planFocused = true })
         .sheet(item: $weeklySheet) { item in
             TextResultSheet(title: "Weekly update draft", text: item.text)
         }
+    }
+
+    // MARK: Hero (Figma Home: date dot, two-line headline, stats, actions)
+
+    private var openInSpace: Int { allTasks.filter { $0.spaceRaw == space.rawValue && !$0.isDone }.count }
+    private var docsInSpace: Int { docs.filter { $0.spaceRaw == space.rawValue }.count }
+
+    private var headline2: String {
+        let open = todaysTasks.filter { !$0.isDone }.count
+        if todaysTasks.isEmpty { return "Let’s plan your day." }
+        if open == 0 { return "All done for today." }
+        return open == 1 ? "1 task left today." : "\(open) tasks left today."
+    }
+
+    private var heroCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                Text("\(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide))) · \(space.title) space")
+                    .font(.sBodyS).foregroundStyle(Theme.ink)
+            }
+            .padding(.bottom, 18)
+            Group {
+                Text("\(greeting), Suriya.")
+                Text(headline2)
+            }
+            .font(.custom("InstrumentSans-Medium", size: 40))
+            .tightTracking(40, percent: -2.5)
+            .foregroundStyle(Theme.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            Text("\(openInSpace) open tasks · \(docsInSpace) documents in your library · \(entry?.logLines.count ?? 0) log notes today")
+                .font(.sBodyS).foregroundStyle(Theme.gray)
+                .padding(.top, 14)
+            HStack(spacing: 8) {
+                Button { planFocused = true } label: { Label("Plan your day", systemImage: "plus") }
+                    .buttonStyle(.shadowPrimary)
+                Button { AppNav.shared.go(.library) } label: { Label("Library · \(docsInSpace)", systemImage: "books.vertical") }
+                    .buttonStyle(.shadowSecondary)
+                Button { AppNav.shared.go(.notes, action: .newNote) } label: { Label("New note", systemImage: "square.and.pencil") }
+                    .buttonStyle(.shadowSecondary)
+                Button { AppNav.shared.showPalette = true } label: { Label("Search", systemImage: "magnifyingglass") }
+                    .buttonStyle(.shadowGhost)
+            }
+            .padding(.top, 22)
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.line, lineWidth: 1))
+    }
+
+    // Last 7 days of ticked tasks (Figma "Decision health" card style).
+    private var weekCounts: [(String, Int)] {
+        let cal = Calendar.current
+        return (0..<7).reversed().map { back in
+            let day = cal.date(byAdding: .day, value: -back, to: today) ?? today
+            let n = allTasks.filter { $0.spaceRaw == space.rawValue && $0.isDone && cal.isDate($0.completedAt ?? .distantPast, inSameDayAs: day) }.count
+            return (day.formatted(.dateTime.weekday(.abbreviated)), n)
+        }
+    }
+
+    private var weekCard: some View {
+        let counts = weekCounts
+        let total = counts.reduce(0) { $0 + $1.1 }
+        let maxValue = max(counts.map { $0.1 }.max() ?? 0, 1)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("This week").font(.sBodyS).foregroundStyle(Theme.gray)
+                Spacer()
+                Button("Achievements") { AppNav.shared.go(.wins) }
+                    .buttonStyle(.plain)
+                    .font(.sBodySStrong)
+                    .foregroundStyle(Theme.accentText)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(total)").font(.custom("InstrumentSans-Medium", size: 44)).tightTracking(44, percent: -3).foregroundStyle(Theme.ink)
+                Text(total == 1 ? "task done in 7 days" : "tasks done in 7 days").font(.sBodyS).foregroundStyle(Theme.gray)
+            }
+            .padding(.top, 10)
+            Spacer(minLength: 12)
+            HStack(alignment: .bottom, spacing: 10) {
+                ForEach(Array(counts.enumerated()), id: \.offset) { index, item in
+                    VStack(spacing: 6) {
+                        Text("\(item.1)").font(.sCaption).foregroundStyle(Theme.gray)
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(item.1 == 0 ? Theme.accent.opacity(0.25) : Theme.accent)
+                            .frame(height: item.1 == 0 ? 3 : max(10, CGFloat(item.1) / CGFloat(maxValue) * 90))
+                        Text(index == counts.count - 1 ? "Today" : item.0).font(.sCaption).foregroundStyle(Theme.muted)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.accentSoft))
     }
 
     // MARK: Plan
@@ -76,27 +179,24 @@ struct TodayView: View {
     private var planCard: some View {
         Card("Plan your day", subtitle: "Type or paste your tasks, one per line. Bullets and numbers are fine.") {
             TextEditor(text: $planText)
-                .font(.body)
-                .frame(minHeight: 90)
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+                .focused($planFocused)
+                .editorBox(minHeight: 96)
                 .overlay(alignment: .topLeading) {
                     if planText.isEmpty {
                         Text("e.g.\nFinish Expenses empty states\nReview Pulse PRD v3\nDesign sync at 3pm")
-                            .foregroundStyle(.tertiary).padding(14).allowsHitTesting(false)
+                            .font(.sBody).foregroundStyle(Theme.muted).padding(.horizontal, 15).padding(.vertical, 10).allowsHitTesting(false)
                     }
                 }
             HStack {
                 Button {
                     addPlan()
                 } label: {
-                    Label("Add to today", systemImage: "plus.circle.fill")
+                    Label("Add to today", systemImage: "plus")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.shadowPrimary)
                 .disabled(Assistant.parsePlan(planText).isEmpty)
                 .keyboardShortcut(.return, modifiers: .command)
-                Text("⌘↩").font(.caption).foregroundStyle(.tertiary)
+                Text("⌘↩").font(.sCaption).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -118,11 +218,10 @@ struct TodayView: View {
         let done = todaysTasks.filter(\.isDone).count
         return Card("Today’s tasks", subtitle: todaysTasks.isEmpty ? "Nothing planned yet." : "\(done) of \(todaysTasks.count) done") {
             if !todaysTasks.isEmpty {
-                ProgressView(value: Double(done), total: Double(max(todaysTasks.count, 1)))
-                    .tint(Theme.accent)
+                ProgressBar(value: Double(done) / Double(max(todaysTasks.count, 1)))
                 ForEach(todaysTasks) { task in
                     TaskRow(task: task)
-                    if task.id != todaysTasks.last?.id { Divider() }
+                    if task.id != todaysTasks.last?.id { Hairline() }
                 }
             }
         }
@@ -134,14 +233,14 @@ struct TodayView: View {
         Card("Open tasks you could add", subtitle: "From your documents and earlier plans") {
             if suggestions.isEmpty {
                 Text("No open tasks waiting. Tasks you add from documents in the Library show up here.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.sBodyS).foregroundStyle(Theme.gray)
             } else {
                 ForEach(suggestions) { task in
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(task.title).font(.callout).lineLimit(2)
+                            Text(task.title).font(.sBodyS).lineLimit(2)
                             if let source = task.sourceTitle {
-                                Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(source).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
                             }
                         }
                         Spacer()
@@ -165,13 +264,13 @@ struct TodayView: View {
         Card("Work log", subtitle: "Quick notes about what you did. These go into your summary.") {
             HStack {
                 TextField("e.g. Handed off filter states to dev", text: $logText)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.shadow)
                     .onSubmit(addLog)
                 Button("Log", action: addLog).disabled(logText.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if let lines = entry?.logLines, !lines.isEmpty {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(line).font(.sBodyS).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -199,10 +298,11 @@ struct TodayView: View {
                 } label: {
                     if busySummary { ProgressView().controlSize(.small) } else { Label("Write today’s summary", systemImage: "sparkles") }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.shadowPrimary)
                 .disabled(busySummary || (todaysTasks.isEmpty && (entry?.logLines.isEmpty ?? true)))
 
                 Button("Move unfinished to tomorrow") { carryOver() }
+                    .buttonStyle(.shadowSecondary)
                     .disabled(todaysTasks.allSatisfy(\.isDone))
 
                 Button {
@@ -210,20 +310,21 @@ struct TodayView: View {
                 } label: {
                     if busyWeekly { ProgressView().controlSize(.small) } else { Label("Weekly update draft", systemImage: "calendar.badge.clock") }
                 }
+                .buttonStyle(.shadowSecondary)
                 .disabled(busyWeekly)
 
-                if let carriedMessage { Text(carriedMessage).font(.caption).foregroundStyle(.secondary) }
+                if let carriedMessage { Text(carriedMessage).font(.sCaption).foregroundStyle(Theme.gray) }
             }
             if let summary = entry?.summary, !summary.isEmpty {
                 Text(summary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .textBackgroundColor)))
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
                 HStack {
                     Button("Copy summary") { copyToClipboard(summary) }
                     if let at = entry?.summaryAt {
-                        Text("Written \(at.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                        Text("Written \(at.formatted(date: .omitted, time: .shortened))").font(.sCaption).foregroundStyle(Theme.gray)
                     }
                 }
             }
@@ -292,13 +393,13 @@ struct TextResultSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.title3.weight(.semibold))
-            Text("Built only from your own items. Edit before sharing.").font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.sTitleL)
+            Text("Built only from your own items. Edit before sharing.").font(.sCaption).foregroundStyle(Theme.gray)
             TextEditor(text: $edited)
-                .font(.body)
+                .font(.sBody)
                 .frame(minWidth: 560, minHeight: 320)
                 .padding(6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
             HStack {
                 Spacer()
                 Button("Copy") { copyToClipboard(edited) }

@@ -16,8 +16,8 @@ struct TaskRow: View {
             HStack(alignment: .top, spacing: 10) {
                 Button(action: toggleDone) {
                     Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(task.isDone ? Theme.accent : Color.secondary)
+                        .font(.sTitleL)
+                        .foregroundStyle(task.isDone ? Theme.accent : Theme.muted)
                 }
                 .buttonStyle(.plain)
                 .help(task.isDone ? "Mark as not done" : "Mark as done")
@@ -25,7 +25,7 @@ struct TaskRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(task.title)
                         .strikethrough(task.isDone)
-                        .foregroundStyle(task.isDone ? .secondary : .primary)
+                        .foregroundStyle(task.isDone ? Theme.muted : Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
                         Pill(text: task.priority.title, color: priorityColor(task.priority))
@@ -33,17 +33,17 @@ struct TaskRow: View {
                         if task.isPlanned(on: today) { Pill(text: "Today", color: Theme.accent) }
                         if showSource, let source = task.sourceTitle {
                             Label(sourceLabel(source), systemImage: "doc.text")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
                             if task.origin == "document" { VerifiedBadge(verified: task.verified) }
                         }
                         if !task.steps.isEmpty {
-                            Text("\(task.doneSteps.count)/\(task.steps.count) steps").font(.caption).foregroundStyle(.secondary)
+                            Text("\(task.doneSteps.count)/\(task.steps.count) steps").font(.sCaption).foregroundStyle(Theme.gray)
                         }
                     }
                 }
                 Spacer(minLength: 8)
                 Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(Theme.gray)
                 }
                 .buttonStyle(.plain)
                 Menu {
@@ -59,7 +59,7 @@ struct TaskRow: View {
                         task.plannedFor = Calendar.current.date(byAdding: .day, value: 1, to: today)
                     }
                     Button("Plan steps with AI") { Task { await planSteps() } }
-                    Divider()
+                    Hairline()
                     Button("Delete", role: .destructive) {
                         Audit.log(context, kind: "task", detail: "Deleted task “\(task.title)”", space: task.space)
                         context.delete(task)
@@ -75,14 +75,14 @@ struct TaskRow: View {
             if expanded {
                 VStack(alignment: .leading, spacing: 10) {
                     TextField("Details", text: $task.details, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.shadow)
                         .lineLimit(1...6)
                     if let quote = task.sourceQuote {
                         QuoteBlock(quote: quote, page: task.sourcePage, unit: task.sourceUnit ?? "Page", verified: task.verified)
                     }
                     if !task.steps.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Steps (AI suggestions)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text("Steps (AI suggestions)").font(.sCaptionStrong).foregroundStyle(Theme.gray)
                             ForEach(Array(task.steps.enumerated()), id: \.offset) { index, step in
                                 Button {
                                     if let pos = task.doneSteps.firstIndex(of: index) {
@@ -93,7 +93,7 @@ struct TaskRow: View {
                                 } label: {
                                     HStack(alignment: .top) {
                                         Image(systemName: task.doneSteps.contains(index) ? "checkmark.square.fill" : "square")
-                                            .foregroundStyle(task.doneSteps.contains(index) ? Theme.accent : Color.secondary)
+                                            .foregroundStyle(task.doneSteps.contains(index) ? Theme.accent : Theme.muted)
                                         Text(step).strikethrough(task.doneSteps.contains(index))
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
@@ -111,7 +111,7 @@ struct TaskRow: View {
                             }
                         }
                         .disabled(planning)
-                        if let error { Text(error).font(.caption).foregroundStyle(Theme.danger).lineLimit(2) }
+                        if let error { Text(error).font(.sCaption).foregroundStyle(Theme.danger).lineLimit(2) }
                     }
                 }
                 .padding(.leading, 32)

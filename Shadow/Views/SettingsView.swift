@@ -38,15 +38,16 @@ struct AISettingsTab: View {
                     if let status {
                         Label(status, systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
                             .foregroundStyle(ok ? Theme.accent : Theme.danger)
-                            .font(.callout)
+                            .font(.sBodyS)
                     }
                 }
                 Toggle("Analyse new documents automatically", isOn: $autoAnalyze)
             }
             Section("Setup") {
+                LabeledContent("Shadow version", value: appVersion)
                 AISetupStatusRow()
                 Text("Shadow sets up the AI by itself: it uses Ollama if it's already on this Mac, otherwise it downloads Ollama's official Mac build, then downloads \(AISettings.defaultModel) once. After that it works offline and nothing you add is sent online.")
-                    .font(.callout)
+                    .font(.sBodyS)
                     .foregroundStyle(Theme.gray)
             }
         }
@@ -80,18 +81,18 @@ struct PrivacySettingsTab: View {
         Form {
             Section("Lock") {
                 Toggle("Require Touch ID to open Shadow", isOn: $touchIDLock)
-                Text("Takes effect next time Shadow opens.").font(.caption).foregroundStyle(.secondary)
+                Text("Takes effect next time Shadow opens.").font(.sCaption).foregroundStyle(Theme.gray)
             }
             Section("Accuracy") {
                 Toggle("Show unverified AI items (marked with a warning)", isOn: $showUnverified)
                 Text("Unverified means the quote behind an item couldn’t be found word for word in the source. Turn this off to only ever see verified items.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.sCaption).foregroundStyle(Theme.gray)
             }
             Section("Where your data lives") {
-                Text(FileStore.appSupport.path).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                Text(FileStore.appSupport.path).font(.sMono).textSelection(.enabled)
                 Button("Show in Finder") { FileStore.revealInFinder(FileStore.appSupport) }
                 Text("Your documents, notes and tasks never leave this Mac. The only downloads are the one-time AI engine and model setup; after that the AI runs at 127.0.0.1.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.sCaption).foregroundStyle(Theme.gray)
             }
         }
         .formStyle(.grouped)
@@ -115,18 +116,18 @@ struct DataSettingsTab: View {
                 Button("Export to a folder…") { export() }
                     .disabled(!(exportWork || exportPersonal || exportStudy))
                 Text("Creates a folder with your data and original files. Save it to an external drive or your personal cloud. Work is off by default: office material usually belongs to your company.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.sCaption).foregroundStyle(Theme.gray)
             }
             Section("Restore") {
                 Button("Restore from an export folder…") { restore() }
-                Text("Adds the exported items into Shadow. Nothing existing is deleted.").font(.caption).foregroundStyle(.secondary)
+                Text("Adds the exported items into Shadow. Nothing existing is deleted.").font(.sCaption).foregroundStyle(Theme.gray)
             }
             Section("Leaving a job") {
                 Button("Erase Work space…", role: .destructive) { confirmErase = true }
-                Text("Permanently deletes every Work note, task, document and log entry from this Mac.").font(.caption).foregroundStyle(.secondary)
+                Text("Permanently deletes every Work note, task, document and log entry from this Mac.").font(.sCaption).foregroundStyle(Theme.gray)
             }
             if let message {
-                Text(message).font(.callout)
+                Text(message).font(.sBodyS)
             }
         }
         .formStyle(.grouped)

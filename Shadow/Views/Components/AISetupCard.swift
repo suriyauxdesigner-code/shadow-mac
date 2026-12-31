@@ -118,6 +118,6 @@ struct AISetupStatusRow: View {
                 Text("Setting up…").foregroundStyle(Theme.gray)
             }
         }
-        .font(.callout)
+        .font(.sBodyS)
     }
 }

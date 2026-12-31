@@ -25,7 +25,7 @@ struct MenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Shadow").font(.headline)
+                Text("Shadow").font(.sTitleM)
                 Spacer()
                 Picker("", selection: $spaceRaw) {
                     ForEach(Space.allCases) { Text($0.title).tag($0.rawValue) }
@@ -41,21 +41,21 @@ struct MenuBarView: View {
             .labelsHidden()
 
             TextField(placeholder, text: $text)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.shadow)
                 .focused($focused)
                 .onSubmit(save)
 
             HStack {
                 Button("Save", action: save)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.shadowPrimary)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if let confirmation { Text(confirmation).font(.caption).foregroundStyle(.secondary) }
+                if let confirmation { Text(confirmation).font(.sCaption).foregroundStyle(Theme.gray) }
             }
 
-            Divider()
+            Hairline()
 
             let done = todays.filter(\.isDone).count
-            Text("Today: \(done) of \(todays.count) done").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text("Today: \(done) of \(todays.count) done").font(.sCaptionStrong).foregroundStyle(Theme.gray)
             ForEach(todays.filter { !$0.isDone }.prefix(5)) { task in
                 Button {
                     task.isDone = true
@@ -63,14 +63,14 @@ struct MenuBarView: View {
                     Audit.log(context, kind: "task", detail: "Completed “\(task.title)”", space: task.space)
                 } label: {
                     HStack(alignment: .top) {
-                        Image(systemName: "circle").foregroundStyle(.secondary)
+                        Image(systemName: "circle").foregroundStyle(Theme.gray)
                         Text(task.title).lineLimit(2).multilineTextAlignment(.leading)
                     }
                 }
                 .buttonStyle(.plain)
             }
 
-            Divider()
+            Hairline()
 
             HStack {
                 Button("Open Shadow") {

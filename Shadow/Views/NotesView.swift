@@ -26,7 +26,7 @@ struct NotesView: View {
         HSplitView {
             VStack(spacing: 0) {
                 HStack {
-                    TextField("Search notes", text: $search).textFieldStyle(.roundedBorder)
+                    TextField("Search notes", text: $search).textFieldStyle(.shadow)
                     Button {
                         newNote()
                     } label: {
@@ -42,11 +42,11 @@ struct NotesView: View {
                     List(notes, id: \.id, selection: $selection) { note in
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
-                                if note.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Theme.warning) }
+                                if note.pinned { Image(systemName: "pin.fill").font(.sMicro).foregroundStyle(Theme.warning) }
                                 Text(note.displayTitle).lineLimit(1)
                             }
                             Text(note.updatedAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.sCaption).foregroundStyle(Theme.gray)
                         }
                         .tag(note.id)
                         .contextMenu {
@@ -57,7 +57,7 @@ struct NotesView: View {
                             }
                         }
                     }
-                    .listStyle(.inset)
+                    .listStyle(.inset).scrollContentBackground(.hidden)
                 }
             }
             .frame(minWidth: 240, idealWidth: 280, maxWidth: 360)
@@ -72,6 +72,7 @@ struct NotesView: View {
             }
             .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
         }
+        .navActions(.newNote, perform: newNote, seed: { search = $0 })
     }
 
     private func newNote() {
@@ -90,11 +91,11 @@ struct NoteEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TextField("Title", text: $note.title)
-                .font(.title2.weight(.semibold))
+                .font(.sDisplay)
                 .textFieldStyle(.plain)
             HStack {
                 Text("Edited \(note.updatedAt.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.sCaption).foregroundStyle(Theme.gray)
                 Spacer()
                 Button {
                     Task { await makeRecap() }
@@ -106,10 +107,10 @@ struct NoteEditor: View {
             }
             if let error { ErrorBanner(message: error) { self.error = nil } }
             TextEditor(text: $note.body)
-                .font(.body)
+                .font(.sBody)
                 .scrollContentBackground(.hidden)
                 .padding(6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
         }
         .padding(24)
         .onChange(of: note.body) { note.updatedAt = Date() }

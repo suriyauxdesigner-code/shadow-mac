@@ -44,20 +44,16 @@ struct TasksView: View {
             PageHeader(title: "Tasks", subtitle: "Everything you need to do in your \(space.title) space")
 
             HStack {
-                Picker("Show", selection: $filter) {
-                    ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 320)
+                PillTabs(options: Filter.allCases, selection: $filter, title: { $0.rawValue })
                 Spacer()
                 TextField("Search tasks", text: $search)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.shadow)
                     .frame(width: 240)
             }
 
             HStack {
                 TextField("Add a task and press Return", text: $newTitle)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.shadow)
                     .onSubmit(add)
                 Picker("Priority", selection: $newPriority) {
                     ForEach(Priority.allCases) { Text($0.title).tag($0) }
@@ -75,10 +71,11 @@ struct TasksView: View {
                         TaskRow(task: task)
                     }
                 }
-                .listStyle(.inset)
+                .listStyle(.inset).scrollContentBackground(.hidden)
             }
         }
         .padding(28)
+        .navActions(seed: { search = $0; filter = .all })
     }
 
     private func add() {

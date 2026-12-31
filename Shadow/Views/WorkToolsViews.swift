@@ -28,32 +28,32 @@ struct FeedbackTrackerView: View {
                            subtitle: "Stakeholder comments per screen, so you can show every point was handled.")
                 Card("Add feedback") {
                     HStack {
-                        TextField("Screen (e.g. Expenses · Empty state)", text: $screen).textFieldStyle(.roundedBorder)
-                        TextField("From (e.g. PM)", text: $fromWho).textFieldStyle(.roundedBorder).frame(width: 180)
+                        TextField("Screen (e.g. Expenses · Empty state)", text: $screen).textFieldStyle(.shadow)
+                        TextField("From (e.g. PM)", text: $fromWho).textFieldStyle(.shadow).frame(width: 180)
                     }
                     HStack {
-                        TextField("What did they say?", text: $comment).textFieldStyle(.roundedBorder).onSubmit(add)
-                        Button("Add", action: add).buttonStyle(.borderedProminent)
+                        TextField("What did they say?", text: $comment).textFieldStyle(.shadow).onSubmit(add)
+                        Button("Add", action: add).buttonStyle(.shadowPrimary)
                             .disabled(comment.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
                 let total = all.filter { $0.spaceRaw == space.rawValue }
                 let open = total.filter { !$0.isAddressed }.count
                 HStack {
-                    Text("\(open) open · \(total.count - open) addressed").foregroundStyle(.secondary)
+                    Text("\(open) open · \(total.count - open) addressed").foregroundStyle(Theme.gray)
                     Spacer()
                     Toggle("Show addressed", isOn: $showAddressed).toggleStyle(.switch)
                     Button("Copy status report") { copyToClipboard(report(total)) }
                 }
                 if grouped.isEmpty {
-                    Text("No feedback yet.").foregroundStyle(.secondary)
+                    Text("No feedback yet.").foregroundStyle(Theme.gray)
                 }
                 ForEach(grouped.map(\.0), id: \.self) { screenName in
                     let entries = grouped.first { $0.0 == screenName }?.1 ?? []
                     Card(screenName) {
                         ForEach(entries) { entry in
                             FeedbackRow(entry: entry)
-                            if entry.id != entries.last?.id { Divider() }
+                            if entry.id != entries.last?.id { Hairline() }
                         }
                     }
                 }
@@ -97,18 +97,18 @@ struct FeedbackRow: View {
                 entry.addressedAt = entry.isAddressed ? Date() : nil
             } label: {
                 Image(systemName: entry.isAddressed ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(entry.isAddressed ? Theme.accent : Color.secondary)
-                    .font(.title3)
+                    .foregroundStyle(entry.isAddressed ? Theme.accent : Theme.muted)
+                    .font(.sTitleL)
             }
             .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.comment).strikethrough(entry.isAddressed)
                 HStack(spacing: 6) {
                     if !entry.fromWho.isEmpty { Pill(text: entry.fromWho, color: .purple) }
-                    Text(entry.createdAt.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                    Text(entry.createdAt.formatted(date: .abbreviated, time: .omitted)).font(.sCaption).foregroundStyle(Theme.gray)
                 }
                 TextField("How you handled it (optional)", text: $entry.response)
-                    .textFieldStyle(.roundedBorder).font(.callout)
+                    .textFieldStyle(.shadow).font(.sBodyS)
             }
         }
     }
@@ -134,37 +134,37 @@ struct AchievementsView: View {
                            subtitle: "Collect wins, launches and praise as they happen. Ready for appraisals and your portfolio.")
                 Card("Add an achievement") {
                     HStack {
-                        TextField("What happened? (e.g. Shipped the new Expenses module)", text: $title).textFieldStyle(.roundedBorder)
+                        TextField("What happened? (e.g. Shipped the new Expenses module)", text: $title).textFieldStyle(.shadow)
                         Picker("Type", selection: $tag) { ForEach(tags, id: \.self) { Text($0).tag($0) } }.frame(width: 160)
                     }
                     TextField("Impact or details (optional)", text: $details, axis: .vertical)
-                        .textFieldStyle(.roundedBorder).lineLimit(1...4)
+                        .textFieldStyle(.shadow).lineLimit(1...4)
                     HStack {
-                        Button("Add", action: add).buttonStyle(.borderedProminent)
+                        Button("Add", action: add).buttonStyle(.shadowPrimary)
                             .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                         Spacer()
                         Button("Copy all for appraisal") { copyToClipboard(export()) }.disabled(items.isEmpty)
                     }
                 }
                 if items.isEmpty {
-                    Text("Nothing yet. Even small wins count.").foregroundStyle(.secondary)
+                    Text("Nothing yet. Even small wins count.").foregroundStyle(Theme.gray)
                 }
                 ForEach(items) { item in
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: "trophy.fill").foregroundStyle(Theme.warning)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.title).font(.body.weight(.medium))
-                            if !item.details.isEmpty { Text(item.details).font(.callout).foregroundStyle(.secondary) }
+                            Text(item.title).font(.sBodyStrong)
+                            if !item.details.isEmpty { Text(item.details).font(.sBodyS).foregroundStyle(Theme.gray) }
                             HStack {
                                 Pill(text: item.tag, color: Theme.accent)
-                                Text(item.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                                Text(item.date.formatted(date: .abbreviated, time: .omitted)).font(.sCaption).foregroundStyle(Theme.gray)
                             }
                         }
                         Spacer()
-                        Button { context.delete(item) } label: { Image(systemName: "trash") }.buttonStyle(.plain).foregroundStyle(.secondary)
+                        Button { context.delete(item) } label: { Image(systemName: "trash") }.buttonStyle(.plain).foregroundStyle(Theme.gray)
                     }
                     .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
                 }
             }
             .padding(28)
@@ -215,15 +215,15 @@ struct WritingToolsView: View {
 
                 Card("UX copy helper", subtitle: "Paste UI text and get three rewrites that follow your rules") {
                     TextField("Text to rewrite (e.g. “Error occurred while processing your transaction”)", text: $input, axis: .vertical)
-                        .textFieldStyle(.roundedBorder).lineLimit(1...5)
+                        .textFieldStyle(.shadow).lineLimit(1...5)
                     HStack {
-                        TextField("Goal (optional): shorter, friendlier, more formal…", text: $goal).textFieldStyle(.roundedBorder)
+                        TextField("Goal (optional): shorter, friendlier, more formal…", text: $goal).textFieldStyle(.shadow)
                         Button {
                             Task { await rewrite() }
                         } label: {
                             if busy { ProgressView().controlSize(.small) } else { Label("Rewrite", systemImage: "sparkles") }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.shadowPrimary)
                         .disabled(busy || input.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     ForEach(options, id: \.self) { option in
@@ -233,15 +233,15 @@ struct WritingToolsView: View {
                             Button("Copy") { copyToClipboard(option) }
                         }
                         .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
                     }
                     DisclosureGroup("Your copywriting rules") {
                         TextEditor(text: $rules)
                             .frame(minHeight: 100)
-                            .font(.callout)
+                            .font(.sBodyS)
                             .scrollContentBackground(.hidden)
                             .padding(6)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
                     }
                 }
 
@@ -250,19 +250,19 @@ struct WritingToolsView: View {
                         .frame(minHeight: 120)
                         .scrollContentBackground(.hidden)
                         .padding(6)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
                     Button {
                         Task { await recap() }
                     } label: {
                         if recapBusy { ProgressView().controlSize(.small) } else { Label("Write recap", systemImage: "paperplane") }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.shadowPrimary)
                     .disabled(recapBusy || recapInput.count < 20)
                     if !recapOutput.isEmpty {
                         Text(recapOutput).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
                         Button("Copy recap") { copyToClipboard(recapOutput) }
                     }
                 }
@@ -304,7 +304,7 @@ struct EvidenceLogView: View {
             PageHeader(title: "Evidence log",
                        subtitle: "A timestamped record of everything added, read, analysed, completed or checked in this space.")
             HStack {
-                TextField("Search the log", text: $search).textFieldStyle(.roundedBorder).frame(width: 300)
+                TextField("Search the log", text: $search).textFieldStyle(.shadow).frame(width: 300)
                 Spacer()
                 Button("Copy log") {
                     copyToClipboard(events.map { "\($0.at.shortDayTime) · \($0.kind) · \($0.detail)" }.joined(separator: "\n"))
@@ -314,9 +314,9 @@ struct EvidenceLogView: View {
                 EmptyState(icon: "checkmark.shield", title: "Nothing logged yet", message: "Actions you take appear here automatically.")
             } else {
                 Table(events) {
-                    TableColumn("When") { Text($0.at.shortDayTime).font(.callout.monospacedDigit()) }.width(170)
-                    TableColumn("Type") { Text($0.kind.capitalized).font(.callout) }.width(110)
-                    TableColumn("Detail") { Text($0.detail).font(.callout).textSelection(.enabled) }
+                    TableColumn("When") { Text($0.at.shortDayTime).font(.sBodyS.monospacedDigit()) }.width(170)
+                    TableColumn("Type") { Text($0.kind.capitalized).font(.sBodyS) }.width(110)
+                    TableColumn("Detail") { Text($0.detail).font(.sBodyS).textSelection(.enabled) }
                 }
             }
         }
