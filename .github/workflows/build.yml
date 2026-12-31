@@ -30,6 +30,7 @@ jobs:
             git commit -m "Apply fix" || echo "Nothing to commit"
             git push
           fi
+          find Shadow -name '*.swift' -size 0 -print -delete
 
       - name: Unpack code bundle
         run: |
