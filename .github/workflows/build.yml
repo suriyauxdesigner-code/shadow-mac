@@ -26,7 +26,7 @@ jobs:
             if [ -f bundle/delete.txt ]; then
               while read -r f; do [ -n "$f" ] && rm -rf "$f"; done < bundle/delete.txt
             fi
-            tar -xzf /tmp/shadow.tar.gz -C .
+            tar -xf /tmp/shadow.tar.gz -C .
             rm -rf bundle
             git config user.name "shadow-builder"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
