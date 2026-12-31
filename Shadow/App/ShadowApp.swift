@@ -92,6 +92,8 @@ enum Startup {
         guard !done else { return }
         done = true
         AppAppearance.apply()
+        // First launch of a GitHub build: sign it with this Mac's key and reopen, before asking for any permission.
+        if await LocalSigner.prepareAtLaunch() { return }
         let container = Persistence.container
         MeetingRecorder.shared.startMonitoring(container: container)
         DictationController.shared.container = container

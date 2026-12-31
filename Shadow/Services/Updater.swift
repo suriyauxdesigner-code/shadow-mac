@@ -119,6 +119,10 @@ final class Updater {
         }
         let staged = fm.temporaryDirectory.appendingPathComponent("Shadow-update-\(UUID().uuidString).app")
         try run("/usr/bin/ditto", [app.path, staged.path])
+        // Sign with this Mac's own key so macOS keeps Shadow's permissions after the update.
+        if LocalSigner.enabled {
+            do { try LocalSigner.sign(staged) } catch { LocalSigner.lastError = error.localizedDescription }
+        }
         return staged
     }
 
@@ -136,7 +140,7 @@ final class Updater {
     }
 
     /// Writes a tiny script that waits for Shadow to quit, swaps the app, and opens the new one.
-    private func relaunch(replacingWith newApp: URL) throws {
+    func relaunch(replacingWith newApp: URL) throws {
         let dest = Bundle.main.bundleURL.path
         let pid = ProcessInfo.processInfo.processIdentifier
         let script = """

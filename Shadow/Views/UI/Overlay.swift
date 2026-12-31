@@ -291,6 +291,8 @@ private struct ModalLayer: View {
                 .environment(\.closeModal, CloseAction { center.dismissModal(modal.id) })
                 .frame(width: modal.width)
                 .frame(maxHeight: max(200, container.height - 60))
+                // Hug the content: short dialogs stay short, long sheets stop at the window height and scroll.
+                .fixedSize(horizontal: false, vertical: true)
                 .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.card))
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.line, lineWidth: 1))

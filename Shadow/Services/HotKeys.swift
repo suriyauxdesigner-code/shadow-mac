@@ -163,6 +163,7 @@ enum TextInserter {
             var chunk = Array(units[i..<end])
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+                e?.flags = []   // don't pick up ⌥ / ⌘ still held from the dictation shortcut
                 e?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
                 e?.post(tap: .cghidEventTap)
             }

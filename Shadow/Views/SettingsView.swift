@@ -656,11 +656,47 @@ private struct UpdatesSettings: View {
             }
             .padding(.vertical, 14)
         }
+        KeepPermissionsSettings()
         Text("Updates replace only the app; your notes, tasks, meetings and documents stay where they are.")
             .font(.sCaption).foregroundStyle(Theme.gray)
     }
 }
 
+
+private struct KeepPermissionsSettings: View {
+    @AppStorage("keepPermissions") private var keep = true
+    @State private var working = false
+
+    var body: some View {
+        let signed = LocalSigner.runningIsLocallySigned
+        SettingsGroup {
+            SettingSwitchRow(title: "Keep permissions after updates",
+                             detail: "Shadow signs itself with a key made on this Mac (it never leaves it), so macOS treats every update as the same app.",
+                             isOn: $keep)
+            Hairline()
+            HStack(spacing: 10) {
+                if signed {
+                    Label("On — Microphone, Screen Recording and Accessibility stay allowed after updates.", systemImage: "checkmark.seal.fill")
+                        .font(.sBodyS).foregroundStyle(Theme.accentText)
+                } else if working {
+                    Spinner(size: 13); Text("Signing Shadow… it will reopen by itself.").font(.sBodyS)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Not set up yet — permissions reset with each update.").font(.sBodyS)
+                        if let error = LocalSigner.lastError {
+                            Text(error).font(.sCaption).foregroundStyle(Theme.redText).lineLimit(3)
+                        }
+                    }
+                    Spacer()
+                    Button("Set up now") { working = true; LocalSigner.selfSignAndRelaunch() }
+                        .buttonStyle(.shadowPrimarySmall).disabled(!keep)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 14)
+        }
+    }
+}
 
 // MARK: - Demo data
 

@@ -80,9 +80,16 @@ struct SetupChecklist: View {
                  done: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, button: "Allow",
                  action: { Task { _ = await MicRecorder.requestAccess(); tick += 1 } }),
             Step(id: "screen", title: "Screen & system audio", detail: "To hear the other people in a call and record video",
-                 done: SystemCapture.hasPermission, button: "Allow", action: { SystemCapture.requestPermission(); tick += 1 }),
+                 done: SystemCapture.hasPermission, button: "Allow", action: {
+                    if !SystemCapture.hasPermission { LocalSigner.resetOwnPermissions("ScreenCapture") }
+                    SystemCapture.requestPermission(); tick += 1
+                 }),
             Step(id: "ax", title: "Accessibility", detail: "To type dictation and fix text in any app",
-                 done: TextInserter.isTrusted, button: "Allow", action: { TextInserter.requestTrust(); tick += 1 }),
+                 done: TextInserter.isTrusted, button: "Allow", action: {
+                    // Clear a leftover entry from an older build (it shows "on" but doesn't work), then ask.
+                    LocalSigner.resetOwnPermissions("Accessibility")
+                    TextInserter.requestTrust(); tick += 1
+                 }),
         ]
     }
 
@@ -90,7 +97,9 @@ struct SetupChecklist: View {
         let list = steps
         let remaining = list.filter { !$0.done }.count
         if !dismissed && remaining > 0 {
-            Card("Finish setting up Shadow", subtitle: "\(list.count - remaining) of \(list.count) done", trailing: {
+            Card("Finish setting up Shadow",
+                 subtitle: "\(list.count - remaining) of \(list.count) done" + (LocalSigner.runningIsLocallySigned ? " · allow these once — updates keep them" : ""),
+                 trailing: {
                 Button("Hide") { dismissed = true }.buttonStyle(.shadowGhostSmall)
             }) {
                 HStack(spacing: 10) {

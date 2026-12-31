@@ -179,7 +179,8 @@ final class DictationController {
             liveText = ""
             typed = ""
             liveSamples = []
-            liveActive = !rewrite && noteTarget == nil && Self.live
+            // Live typing needs Accessibility. Without it, dictate normally and leave the text on the clipboard.
+            liveActive = !rewrite && noteTarget == nil && Self.live && TextInserter.isTrusted
             if liveActive {
                 rec.fileSink?.keepLive = true
                 liveTimer?.invalidate()
@@ -279,7 +280,16 @@ final class DictationController {
                     output = fixed
                 }
             }
-            phase = output.isEmpty ? .failed("Didn’t catch anything. Try again a little closer to the mic.") : .done(output)
+            if output.isEmpty {
+                phase = .failed("Didn’t catch anything. Try again a little closer to the mic.")
+            } else if !TextInserter.isTrusted {
+                // Accessibility was switched off mid-way: keep the words safe on the clipboard.
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(output, forType: .string)
+                phase = .done("Copied — press ⌘V to paste. (Allow Shadow in Accessibility to type it for you.)")
+            } else {
+                phase = .done(output)
+            }
             if !output.isEmpty, let context = container?.mainContext {
                 context.insert(DictationEntry(text: output, raw: typed, mode: "dictate", appName: targetApp, seconds: seconds))
                 try? context.save()
