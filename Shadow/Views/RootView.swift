@@ -51,7 +51,7 @@ enum SidebarItem: String, Hashable, CaseIterable {
 
     static let main: [SidebarItem] = [.today, .tasks, .planner, .meetings, .library, .notes]
     static let think: [SidebarItem] = [.decisions, .ask, .designCheck]
-    static let tools: [SidebarItem] = [.feedback, .wins, .tools, .dictation, .screenshots, .evidence]
+    static let toolItems: [SidebarItem] = [.feedback, .wins, .tools, .dictation, .screenshots, .evidence]
 }
 
 enum PendingAction: Equatable {

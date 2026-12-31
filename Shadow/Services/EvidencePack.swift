@@ -3,7 +3,6 @@ import AppKit
 import SwiftData
 
 /// Builds paginated PDF evidence packs (A4) from decisions and meetings, with source fingerprints.
-@MainActor
 enum EvidencePack {
     private static let ink = NSColor(hex: 0x111827)
     private static let gray = NSColor(hex: 0x6B7280)
@@ -39,6 +38,7 @@ enum EvidencePack {
         func gap() { add(" ", font: EvidencePack.font("Regular", 6), spacingAfter: 0) }
     }
 
+    @MainActor
     static func decisions(_ items: [Decision], title: String, context: ModelContext) throws -> URL {
         let b = Builder()
         let docs = (try? context.fetch(FetchDescriptor<StoredDocument>())) ?? []
@@ -86,6 +86,7 @@ enum EvidencePack {
         return try render(b.out, name: title)
     }
 
+    @MainActor
     static func meeting(_ m: Meeting) throws -> URL {
         let b = Builder()
         b.title(m.title)
@@ -123,6 +124,7 @@ enum EvidencePack {
     }
 
     /// Paginates the text onto A4 pages and saves a PDF in Exports.
+    @MainActor
     private static func render(_ text: NSAttributedString, name: String) throws -> URL {
         let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         let url = FileStore.backups.appendingPathComponent("\(safe) – evidence \(Date().formatted(.iso8601.year().month().day())).pdf")

@@ -56,7 +56,7 @@ struct TodayExtras: View {
                     if rows.isEmpty {
                         Text("Nothing tracked yet today.").font(.sBodyS).foregroundStyle(Theme.gray)
                     }
-                    ForEach(rows, id: \.file) { row in
+                    ForEach(rows) { row in
                         HStack(spacing: 8) {
                             Image(systemName: "paintbrush.pointed").font(.system(size: 11)).foregroundStyle(Theme.purple)
                             VStack(alignment: .leading, spacing: 1) {

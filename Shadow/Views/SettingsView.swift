@@ -236,7 +236,7 @@ private struct SpeechSettings: View {
             SettingRow(title: "Language", detail: "English is most accurate for mixed Indian English.") {
                 Dropdown(selection: Binding(get: { languages.first { $0.0 == language }?.1 ?? "English" },
                                             set: { name in language = languages.first { $0.1 == name }?.0 ?? "en" }),
-                         options: languages.map(\.1), width: 200, title: { $0 })
+                         options: languages.map { $0.1 }, width: 200, title: { $0 })
             }
             Hairline()
             SettingSwitchRow(title: "Keep meeting audio", detail: "Lets you replay any moment. Turn off to delete audio after notes are written.", isOn: $keepAudio)

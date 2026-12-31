@@ -121,7 +121,7 @@ struct DictationView: View {
                     Button {
                         dictation.dictateInto { text in tryText += (tryText.isEmpty ? "" : " ") + text }
                     } label: {
-                        if case .listening = dictation.phase {
+                        if dictation.isListening {
                             Label("Stop", systemImage: "stop.fill")
                         } else if dictation.isActive {
                             HStack(spacing: 6) { Spinner(size: 12, color: Theme.bg); Text("Working…") }
@@ -130,7 +130,7 @@ struct DictationView: View {
                         }
                     }
                     .buttonStyle(.shadowPrimarySmall)
-                    if case .listening = dictation.phase { LevelBars(level: dictation.level, count: 12) }
+                    if dictation.isListening { LevelBars(level: dictation.level, count: 12) }
                     Spacer()
                     if !speech.isReady {
                         Button("Get speech model") { Task { await speech.prepare() } }.buttonStyle(.shadowSecondarySmall)

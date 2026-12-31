@@ -468,12 +468,12 @@ private struct FindEvidenceDialog: View {
 
     /// The sentence in the passage that shares the most words with the decision (copied exactly, so it verifies).
     private func bestSentence(_ text: String) -> String {
-        let terms = Set(Grounding.normalize(query).split(separator: " ").filter { $0.count > 3 })
+        let terms = Set(Grounding.normalize(query).split(separator: " ").map(String.init).filter { $0.count > 3 })
         var best = ""
         var bestScore = -1
         text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { sub, _, _, _ in
             guard let s = sub?.trimmingCharacters(in: .whitespacesAndNewlines), s.count > 12 else { return }
-            let words = Set(Grounding.normalize(s).split(separator: " "))
+            let words = Set(Grounding.normalize(s).split(separator: " ").map(String.init))
             let score = terms.intersection(words).count
             if score > bestScore { bestScore = score; best = s }
         }

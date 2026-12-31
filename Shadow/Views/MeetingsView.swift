@@ -394,7 +394,7 @@ struct MeetingDetailView: View {
                         .font(.sCaption).foregroundStyle(Theme.gray)
                 }
                 Spacer()
-                if case .downloading(let f) = SpeechEngine.shared.phase {
+                if let f = SpeechEngine.shared.downloadFraction {
                     Text("Speech model \(Int(f * 100))%").font(.sCaption).foregroundStyle(Theme.gray)
                 }
             }

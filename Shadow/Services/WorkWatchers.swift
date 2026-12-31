@@ -81,20 +81,26 @@ final class FigmaHelper {
         return title as? String
     }
 
+    struct FileTime: Identifiable {
+        var file: String
+        var seconds: Double
+        var ids: [UUID]
+        var logged: Bool
+        var id: String { file }
+    }
+
     /// Today's time per file in a space.
-    static func summary(sessions: [WorkSession], day: Date, space: Space) -> [(file: String, seconds: Double, ids: [UUID], logged: Bool)] {
+    static func summary(sessions: [WorkSession], day: Date, space: Space) -> [FileTime] {
         let cal = Calendar.current
-        var map: [String: (Double, [UUID], Bool)] = [:]
+        var map: [String: FileTime] = [:]
         for s in sessions where s.spaceRaw == space.rawValue && cal.isDate(s.start, inSameDayAs: day) {
-            var e = map[s.fileName] ?? (0, [], true)
-            e.0 += s.seconds
-            e.1.append(s.id)
-            e.2 = e.2 && s.logged
+            var e = map[s.fileName] ?? FileTime(file: s.fileName, seconds: 0, ids: [], logged: true)
+            e.seconds += s.seconds
+            e.ids.append(s.id)
+            e.logged = e.logged && s.logged
             map[s.fileName] = e
         }
-        return map.map { (file: $0.key, seconds: $0.value.0, ids: $0.value.1, logged: $0.value.2) }
-            .filter { $0.seconds >= 120 }
-            .sorted { $0.seconds > $1.seconds }
+        return map.values.filter { $0.seconds >= 120 }.sorted { $0.seconds > $1.seconds }
     }
 }
 
@@ -112,7 +118,7 @@ final class ScreenshotInbox {
 
     static var enabled: Bool { UserDefaults.standard.bool(forKey: "screenshotInbox") }
 
-    static var storeFolder: URL {
+    nonisolated static var storeFolder: URL {
         let dir = FileStore.appSupport.appendingPathComponent("Screenshots", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir

@@ -153,7 +153,7 @@ private struct DictationHUD: View {
                     Text(subtitle).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(2)
                 }
                 Spacer(minLength: 6)
-                if case .listening = dictation.phase {
+                if dictation.isListening {
                     LevelBars(level: dictation.level, count: 10)
                 }
             }

@@ -47,6 +47,13 @@ final class DictationController {
     private var noteTarget: ((String) -> Void)?
     var container: ModelContainer?
 
+    var isListening: Bool {
+        switch phase {
+        case .listening: return true
+        default: return false
+        }
+    }
+
     var isActive: Bool {
         switch phase {
         case .listening, .transcribing, .polishing: return true

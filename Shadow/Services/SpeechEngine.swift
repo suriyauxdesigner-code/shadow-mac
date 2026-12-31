@@ -41,6 +41,13 @@ final class SpeechEngine {
 
     var isReady: Bool { phase == .ready }
 
+    var downloadFraction: Double? {
+        switch phase {
+        case .downloading(let f): return f
+        default: return nil
+        }
+    }
+
     static var modelName: String {
         let m = UserDefaults.standard.string(forKey: "whisperModel") ?? ""
         return m.isEmpty ? models[0].id : m
