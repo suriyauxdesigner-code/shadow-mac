@@ -255,9 +255,12 @@ final class SystemCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         let image = CIImage(cvPixelBuffer: pixels)
         let thumb = thumbnail(image)
         if !thumb.isEmpty {
-            let diff = lastThumb.count == thumb.count
-                ? zip(thumb, lastThumb).map { abs($0 - $1) }.reduce(0, +) / Float(thumb.count)
-                : 1
+            var diff: Float = 1
+            if lastThumb.count == thumb.count {
+                var total: Float = 0
+                for i in 0..<thumb.count { total += Swift.abs(thumb[i] - lastThumb[i]) }
+                diff = total / Float(thumb.count)
+            }
             if diff > 0.06 {
                 lastThumb = thumb
                 if let cg = ciContext.createCGImage(image, from: image.extent) {
