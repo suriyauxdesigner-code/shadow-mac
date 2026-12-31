@@ -89,6 +89,8 @@ struct TodayView: View {
         return open == 1 ? "1 task left today." : "\(open) tasks left today."
     }
 
+    private func plural(_ n: Int, _ word: String) -> String { n == 1 ? "1 \(word)" : "\(n) \(word)s" }
+
     private var heroCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
@@ -106,13 +108,13 @@ struct TodayView: View {
             .foregroundStyle(Theme.ink)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            Text("\(openInSpace) open tasks · \(docsInSpace) documents in your library · \(entry?.logLines.count ?? 0) log notes today")
+            Text("\(plural(openInSpace, "open task")) · \(plural(docsInSpace, "document")) in your library · \(plural(entry?.logLines.count ?? 0, "log note")) today")
                 .font(.sBodyS).foregroundStyle(Theme.gray)
                 .padding(.top, 14)
             HStack(spacing: 8) {
                 Button { planFocused = true } label: { Label("Plan your day", systemImage: "plus") }
                     .buttonStyle(.shadowPrimary)
-                Button { AppNav.shared.go(.library) } label: { Label("Library · \(docsInSpace)", systemImage: "books.vertical") }
+                Button { AppNav.shared.go(.library, action: docsInSpace == 0 ? .importDocument : nil) } label: { Label(docsInSpace > 0 ? "Library · \(docsInSpace)" : "Add documents", systemImage: "books.vertical") }
                     .buttonStyle(.shadowSecondary)
                 Button { AppNav.shared.go(.notes, action: .newNote) } label: { Label("New note", systemImage: "square.and.pencil") }
                     .buttonStyle(.shadowSecondary)

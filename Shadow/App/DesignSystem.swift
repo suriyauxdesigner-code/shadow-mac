@@ -130,7 +130,7 @@ struct ShadowButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         switch kind {
-        case .primary: return Theme.invFg
+        case .primary: return Theme.bg
         case .accent: return .white
         case .secondary, .ghost: return Theme.ink
         }
@@ -138,7 +138,7 @@ struct ShadowButtonStyle: ButtonStyle {
 
     private var background: Color {
         switch kind {
-        case .primary: return Theme.inv
+        case .primary: return Theme.ink
         case .accent: return Theme.accentText
         case .secondary: return Theme.card
         case .ghost: return .clear

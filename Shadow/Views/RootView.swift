@@ -260,9 +260,9 @@ struct SidebarView: View {
             HStack(spacing: 10) {
                 Text(String(space.title.prefix(1)))
                     .font(.sBodySStrong)
-                    .foregroundStyle(Theme.invFg)
+                    .foregroundStyle(Theme.bg)
                     .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.inv))
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.ink))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(space.title).font(.sBodySStrong).foregroundStyle(Theme.ink)
                     Text(spaceSubtitle).font(.sCaption).foregroundStyle(Theme.muted)
@@ -392,10 +392,10 @@ struct TopBar: View {
                     Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
                     Text("New").font(.sBodyStrong)
                 }
-                .foregroundStyle(Theme.invFg)
+                .foregroundStyle(Theme.bg)
                 .padding(.horizontal, 16)
                 .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.inv))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.ink))
                 .contentShape(Rectangle())
             }
             .menuStyle(.button)
