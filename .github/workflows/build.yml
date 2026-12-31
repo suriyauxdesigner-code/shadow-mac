@@ -22,7 +22,10 @@ jobs:
         run: |
           if [ -f bundle/shadow.tar.gz.b64 ]; then
             python3 -c "import base64; open('/tmp/shadow.tar.gz','wb').write(base64.b64decode(open('bundle/shadow.tar.gz.b64').read()))"
-            rm -rf Shadow Shadow.xcodeproj
+            if [ -f bundle/full ]; then rm -rf Shadow Shadow.xcodeproj; fi
+            if [ -f bundle/delete.txt ]; then
+              while read -r f; do [ -n "$f" ] && rm -rf "$f"; done < bundle/delete.txt
+            fi
             tar -xzf /tmp/shadow.tar.gz -C .
             rm -rf bundle
             git config user.name "shadow-builder"
