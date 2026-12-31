@@ -85,6 +85,14 @@ struct MeetingsView: View {
             }
         }
         .background(Theme.bg)
+        .onAppear(perform: takeFocus)
+        .onChange(of: AppNav.shared.focusMeetingID) { takeFocus() }
+    }
+
+    private func takeFocus() {
+        if let id = AppNav.shared.focusMeetingID, all.contains(where: { $0.id == id }) {
+            selectedID = id
+        }
     }
 
     @ViewBuilder private var speechStatus: some View {
@@ -191,12 +199,19 @@ private struct LiveMeetingView: View {
                         .buttonStyle(.shadowPrimary)
                 }
                 HStack(spacing: 14) {
-                    levelCard(title: "You", level: recorder.level, color: Theme.accent)
+                    levelCard(title: recorder.isMuted ? "You (muted)" : "You", level: recorder.level, color: Theme.accent)
                     levelCard(title: meeting.hasSystemAudio ? "Others in the call" : "Others (needs Screen Recording permission)",
                               level: recorder.othersLevel, color: Theme.blue)
                 }
-                Card("Your notes", subtitle: "Type while you listen. Shadow uses them as context when it writes the notes.") {
-                    TextEditor(text: $meeting.userNotes).editorBox(minHeight: 260)
+                RecordingControls(compact: false)
+                HStack(alignment: .top, spacing: 14) {
+                    Card("Live transcript", subtitle: "A quick draft while you talk. A more accurate pass runs when the meeting ends.") {
+                        LiveTranscriptList(maxHeight: 360)
+                    }
+                    Card("Your notes", subtitle: "Shadow uses them as context for the notes.") {
+                        TextEditor(text: $meeting.userNotes).editorBox(minHeight: 340)
+                    }
+                    .frame(width: 320)
                 }
                 HStack(spacing: 10) {
                     Image(systemName: "lock.shield").foregroundStyle(Theme.accentText)
@@ -232,6 +247,8 @@ final class MeetingPlayer {
     var isPlaying = false
     var time: Double = 0
     var duration: Double = 0
+    private(set) var video: AVPlayer?
+    private var videoOffset: Double = 0
 
     func load(_ meeting: Meeting) {
         stop()
@@ -241,6 +258,26 @@ final class MeetingPlayer {
         players.forEach { $0.prepareToPlay() }
         duration = players.map(\.duration).max() ?? 0
         time = 0
+        if meeting.hasVideo, FileManager.default.fileExists(atPath: meeting.videoURL.path) {
+            let v = AVPlayer(url: meeting.videoURL)
+            v.isMuted = true
+            video = v
+            videoOffset = meeting.videoOffset
+        } else {
+            video = nil
+        }
+    }
+
+    func seek(_ t: Double) {
+        time = max(0, min(t, duration))
+        if isPlaying { play(from: time) } else { syncVideo(play: false) }
+    }
+
+    private func syncVideo(play: Bool) {
+        guard let video else { return }
+        let vt = max(0, time - videoOffset)
+        video.seek(to: CMTime(seconds: vt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        if play && time >= videoOffset { video.play() } else { video.pause() }
     }
 
     func toggle() { isPlaying ? pause() : play(from: time) }
@@ -252,7 +289,9 @@ final class MeetingPlayer {
             p.currentTime = min(t, p.duration)
             p.play(atTime: now)
         }
+        time = t
         isPlaying = true
+        syncVideo(play: true)
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -265,12 +304,14 @@ final class MeetingPlayer {
 
     func pause() {
         players.forEach { $0.pause() }
+        video?.pause()
         isPlaying = false
         timer?.invalidate()
     }
 
     func stop() {
         players.forEach { $0.stop() }
+        video?.pause()
         isPlaying = false
         timer?.invalidate()
     }
@@ -295,6 +336,7 @@ struct MeetingDetailView: View {
                     switch tab {
                     case "Transcript": transcriptTab
                     case "Slides": slidesTab
+                    case "Video": videoTab
                     case "Your notes":
                         Card("Your notes", subtitle: "What you typed during the meeting.") {
                             TextEditor(text: $meeting.userNotes).editorBox(minHeight: 300)
@@ -311,7 +353,17 @@ struct MeetingDetailView: View {
                 playerBar
             }
         }
-        .onAppear { player.load(meeting) }
+        .onAppear {
+            player.load(meeting)
+            if AppNav.shared.focusMeetingID == meeting.id {
+                if let t = AppNav.shared.focusMeetingTime {
+                    tab = "Transcript"
+                    player.seek(t)
+                }
+                AppNav.shared.focusMeetingID = nil
+                AppNav.shared.focusMeetingTime = nil
+            }
+        }
         .onDisappear { player.stop() }
         .onChange(of: meeting.status) { player.load(meeting) }
     }
@@ -352,6 +404,7 @@ struct MeetingDetailView: View {
 
     private var tabs: [String] {
         var t = ["Notes", "Transcript"]
+        if meeting.hasVideo && FileManager.default.fileExists(atPath: meeting.videoURL.path) { t.append("Video") }
         if !meeting.slideFiles.isEmpty { t.append("Slides") }
         t.append("Your notes")
         return t
@@ -572,7 +625,7 @@ struct MeetingDetailView: View {
         player.isPlaying && player.time >= line.start && player.time < max(line.end, line.start + 1)
     }
 
-    private func speakerColor(_ s: String) -> Color { s == (meeting.speakerNames.first ?? "You") || s == "You" ? Theme.accentText : Theme.blue }
+    private func speakerColor(_ s: String) -> Color { s == (meeting.speakerNames.first ?? "You") || s == "You" ? Theme.accentText : (s == "Others" ? Theme.blue : projectColor(s)) }
 
     private func rename(_ old: String) {
         let id = UUID()
@@ -584,6 +637,36 @@ struct MeetingDetailView: View {
                 if old == "You" || meeting.speakerNames.first == old { meeting.speakerNames = [name] }
                 try? context.save()
                 overlay?.dismissModal(id)
+            }
+        }
+    }
+
+    // MARK: Video tab
+
+    private var videoTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let v = player.video {
+                VideoSurface(player: v)
+                    .aspectRatio(16 / 10, contentMode: .fit)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(Color.black))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(alignment: .center) {
+                        if !player.isPlaying {
+                            Button { player.toggle() } label: {
+                                Image(systemName: "play.fill").font(.system(size: 22)).foregroundStyle(.white)
+                                    .frame(width: 64, height: 64).background(Circle().fill(Color.black.opacity(0.45)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                HStack {
+                    Text("Plays in sync with the audio and transcript. Use the bar below to move around.").font(.sCaption).foregroundStyle(Theme.muted)
+                    Spacer()
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([meeting.videoURL]) } label: { Label("Show file", systemImage: "folder") }
+                        .buttonStyle(.shadowGhostSmall)
+                }
+            } else {
+                Text("No video for this meeting.").font(.sBodyS).foregroundStyle(Theme.gray)
             }
         }
     }
@@ -661,14 +744,20 @@ struct MeetingDetailView: View {
     private func saveDecision(_ item: MeetingItem) {
         guard var notes = meeting.notes, let i = notes.decisions.firstIndex(where: { $0.id == item.id }) else { return }
         let d = Decision(title: item.text, space: meeting.space)
+        d.number = Decision.nextNumber(in: context)
         d.outcome = item.text
-        d.decidedAt = meeting.startedAt
+        d.decidedAt = meeting.startedAt.addingTimeInterval(item.time ?? 0)
         d.project = meeting.project
         d.origin = "meeting"
+        d.meetingID = meeting.id
+        d.capturedFrom = meeting.title
+        let speaker = item.time.flatMap { t in meeting.transcript.min { abs($0.start - t) < abs($1.start - t) }?.speaker }
         if let q = item.quote {
             d.evidence = [EvidenceLink(kind: "meeting", sourceID: meeting.id, sourceTitle: meeting.title, quote: q,
-                                       location: item.time.map { formatClock($0) } ?? "", verified: item.verified)]
+                                       location: item.time.map { formatClock($0) } ?? "", verified: item.verified,
+                                       speaker: speaker, time: item.time, field: "statement")]
         }
+        d.log(DecisionChange(kind: "capture", text: "Saved from “\(meeting.title)”"))
         context.insert(d)
         notes.decisions[i].savedID = d.id
         meeting.notes = notes
@@ -743,5 +832,22 @@ struct ScrubBar: View {
             })
         }
         .frame(height: 20)
+    }
+}
+
+
+/// Shows an AVPlayer without the system controls (Shadow draws its own).
+struct VideoSurface: NSViewRepresentable {
+    let player: AVPlayer
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        let layer = AVPlayerLayer(player: player)
+        layer.videoGravity = .resizeAspect
+        view.layer = layer
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        (nsView.layer as? AVPlayerLayer)?.player = player
     }
 }

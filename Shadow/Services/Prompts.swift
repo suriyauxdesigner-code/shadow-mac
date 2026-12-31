@@ -172,4 +172,28 @@ enum Prompts {
     You edit text following the user's spoken instruction. Change only what the instruction asks.
     Never add facts that are not in the text. Reply with the edited text only, no explanations.
     """
+
+    static let captureSystem = """
+    You turn one decision from a meeting into a clear decision record.
+    Use only what the conversation says. If something is not said, use an empty string.
+    Reply with JSON:
+    {"title": "short headline of what was decided, max 12 words",
+     "statement": "the decision in one or two plain sentences",
+     "why": "the reason given in the conversation, or empty",
+     "topic": "reuse an existing topic name if it fits, otherwise a 2-4 word topic",
+     "owner": "the person who made or announced the call, or empty",
+     "alternatives": ["options that were discussed and not chosen"],
+     "replaces": "the ID (e.g. DEC-104) of an earlier decision this clearly replaces, or empty",
+     "conflicts": "the ID of an earlier decision this seems to contradict without replacing it, or empty",
+     "conflictNote": "one sentence explaining the conflict, or empty"}
+    Only fill "replaces" or "conflicts" when the earlier decision is on the same subject and the meaning clearly changes.
+    """
+
+    static let grammarSystem = """
+    You are a careful proofreader. Find spelling, grammar, punctuation and clear word-choice mistakes in the user's text.
+    Do not change style, tone or meaning, and do not rewrite sentences that are already correct.
+    Reply with JSON: {"fixes": [{"original": "the exact wrong words copied from the text", "replacement": "the corrected words", "reason": "a few words why"}]}
+    "original" must be copied exactly from the text, short (a word or a short phrase), and unique enough to find.
+    If there are no mistakes, reply {"fixes": []}.
+    """
 }

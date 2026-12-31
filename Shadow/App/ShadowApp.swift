@@ -76,6 +76,18 @@ struct ShadowApp: App {
 enum Startup {
     private static var done = false
 
+    /// Decisions made before v1.1 get DEC-numbers in date order.
+    @MainActor
+    static func numberDecisions(_ context: ModelContext) {
+        let all = ((try? context.fetch(FetchDescriptor<Decision>())) ?? []).sorted { $0.decidedAt < $1.decidedAt }
+        var next = max(100, all.map(\.number).max() ?? 100) + 1
+        var changed = false
+        for d in all where d.number == 0 {
+            d.number = next; next += 1; changed = true
+        }
+        if changed { try? context.save() }
+    }
+
     static func run() async {
         guard !done else { return }
         done = true
@@ -83,6 +95,8 @@ enum Startup {
         MeetingRecorder.shared.startMonitoring(container: container)
         DictationController.shared.container = container
         DictationController.shared.registerShortcuts()
+        await numberDecisions(container.mainContext)
+        await DemoSeeder.shared.seedIfNeeded()
         FigmaHelper.shared.start(container: container)
         ScreenshotInbox.shared.start(container: container)
         Updater.shared.checkInBackground()
@@ -119,7 +133,7 @@ enum Persistence {
             ScreenshotItem.self,
             DesignCheck.self,
         ])
-        let url = FileStore.appSupport.appendingPathComponent("Shadow.store")
+        let url = FileStore.dataRoot.appendingPathComponent("Shadow.store")
         let config = ModelConfiguration("Shadow", schema: schema, url: url)
         do {
             return try ModelContainer(for: schema, configurations: [config])

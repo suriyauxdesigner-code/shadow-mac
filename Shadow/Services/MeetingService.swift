@@ -88,9 +88,21 @@ final class MeetingRecorder {
     private(set) var detectedApp: MicUsage.User?
     var lastError: String?
 
+    private(set) var isPaused = false
+    private(set) var isMuted = false
+    private(set) var videoOn = false
+    private(set) var liveLines: [TranscriptLine] = []
+    private(set) var liveNote = ""
+    var videoProblem: String?
+
     private var mic: MicRecorder?
     private var system: SystemCapture?
     private var timer: Timer?
+    private var liveTimer: Timer?
+    private var meterTimer: Timer?
+    private var liveBuffers: [String: [Float]] = [:]
+    private var liveConsumed: [String: Int] = [:]
+    private var liveBusy = false
     private var quietSince: Date?
     private var dismissedPIDs: Set<pid_t> = []
     private var promptOpen = false
@@ -103,6 +115,8 @@ final class MeetingRecorder {
     static var autoStart: Bool { UserDefaults.standard.bool(forKey: "meetingAutoStart") }
     static var autoStop: Bool { UserDefaults.standard.object(forKey: "meetingAutoStop") as? Bool ?? true }
     static var recordScreen: Bool { UserDefaults.standard.bool(forKey: "meetingRecordScreen") }
+    static var wholeScreen: Bool { UserDefaults.standard.string(forKey: "meetingVideoScope") == "screen" }
+    static var liveTranscript: Bool { UserDefaults.standard.object(forKey: "meetingLiveTranscript") as? Bool ?? true }
     static var captureSlides: Bool { UserDefaults.standard.object(forKey: "meetingSlides") as? Bool ?? true }
     static var anyApp: Bool { UserDefaults.standard.bool(forKey: "meetingAnyApp") }
 
@@ -157,14 +171,141 @@ final class MeetingRecorder {
         FloatingPanels.shared.hideMeetingPrompt()
     }
 
-    func acceptDetection() {
+    func acceptDetection(video: Bool? = nil) {
         guard let d = detectedApp else { return }
         FloatingPanels.shared.hideMeetingPrompt()
-        Task { await start(appName: d.name, bundleID: d.bundleID, auto: true) }
+        Task { await start(appName: d.name, bundleID: d.bundleID, auto: true, video: video) }
+    }
+
+    // MARK: Controls while recording
+
+    func togglePause() {
+        isPaused.toggle()
+        mic?.fileSink?.paused = isPaused
+        system?.setPaused(isPaused)
+        if let m = current, let c = container {
+            Audit.log(c.mainContext, kind: "meeting", detail: isPaused ? "Paused recording" : "Resumed recording", space: m.space)
+        }
+    }
+
+    func toggleMute() {
+        isMuted.toggle()
+        mic?.fileSink?.muted = isMuted
+    }
+
+    func setVideo(_ on: Bool) {
+        guard let m = current, let system else {
+            videoProblem = "Video needs Screen & System Audio Recording permission."
+            return
+        }
+        videoOn = on
+        system.setVideo(on, url: m.videoURL)
+        m.hasVideo = m.hasVideo || on
+    }
+
+    /// Marks this moment in the meeting ("Mark" in the floating controls).
+    func addBookmark(_ label: String = "Marked moment") {
+        guard let m = current else { return }
+        let t = mic?.seconds ?? Date().timeIntervalSince(startedAt ?? Date())
+        m.bookmarks = m.bookmarks + [MeetingBookmark(time: t, label: label)]
+        try? container?.mainContext.save()
+    }
+
+    var elapsed: Double { mic?.seconds ?? 0 }
+
+    // MARK: Live transcript
+
+    private func startLive() {
+        liveLines = []
+        liveBuffers = ["You": [], "Others": []]
+        liveConsumed = ["You": 0, "Others": 0]
+        liveNote = ""
+        meterTimer?.invalidate()
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let r = MeetingRecorder.shared
+                r.level = r.mic?.level ?? 0
+                r.othersLevel = r.system?.level ?? 0
+            }
+        }
+        guard Self.liveTranscript else { return }
+        mic?.fileSink?.keepLive = true
+        system?.audioSink?.keepLive = true
+        Task { await SpeechEngine.shared.prepare() }
+        liveTimer?.invalidate()
+        liveTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
+            MainActor.assumeIsolated { MeetingRecorder.shared.liveTick() }
+        }
+    }
+
+    private func stopLive() {
+        meterTimer?.invalidate()
+        meterTimer = nil
+        level = 0
+        othersLevel = 0
+        liveTimer?.invalidate()
+        liveTimer = nil
+        liveBuffers = [:]
+    }
+
+    private func liveTick() {
+        guard current != nil else { return }
+        liveBuffers["You", default: []].append(contentsOf: mic?.fileSink?.takeLive() ?? [])
+        liveBuffers["Others", default: []].append(contentsOf: system?.audioSink?.takeLive() ?? [])
+        let speech = SpeechEngine.shared
+        guard speech.isReady else {
+            liveNote = speech.statusText
+            return
+        }
+        liveNote = ""
+        guard !liveBusy, !isPaused else { return }
+        for side in ["Others", "You"] {
+            let buf = liveBuffers[side] ?? []
+            let secs = Double(buf.count) / 16000
+            guard secs >= 2.5 else { continue }
+            if secs >= 14 || Self.endsInPause(buf) {
+                let start = Double(liveConsumed[side] ?? 0) / 16000
+                liveConsumed[side, default: 0] += buf.count
+                liveBuffers[side] = []
+                guard Self.rms(buf) > 0.004 else { continue }
+                transcribeLive(buf, side: side, offset: start)
+                break
+            }
+        }
+    }
+
+    private func transcribeLive(_ samples: [Float], side: String, offset: Double) {
+        liveBusy = true
+        let you = (current?.speakerNames.first?.isEmpty == false) ? current!.speakerNames[0] : "You"
+        Task {
+            defer { liveBusy = false }
+            guard let segs = try? await SpeechEngine.shared.transcribe(samples: samples) else { return }
+            for seg in segs {
+                let line = TranscriptLine(speaker: side == "You" ? you : "Others", start: offset + seg.start, end: offset + seg.end, text: seg.text)
+                if side == "You", liveLines.contains(where: { $0.speaker == "Others" && abs($0.start - line.start) < 5 && MeetingProcessor.similarity($0.text, line.text) > 0.6 }) {
+                    continue
+                }
+                liveLines.append(line)
+            }
+            liveLines.sort { $0.start < $1.start }
+        }
+    }
+
+    private static func rms(_ s: [Float]) -> Float {
+        guard !s.isEmpty else { return 0 }
+        var sum: Float = 0
+        for v in s { sum += v * v }
+        return sqrt(sum / Float(s.count))
+    }
+
+    private static func endsInPause(_ s: [Float]) -> Bool {
+        let n = 8000
+        guard s.count > n else { return false }
+        return rms(Array(s.suffix(n))) < 0.006
     }
 
     /// Starts recording. `auto` = started for a detected call, so it stops by itself when the call ends.
-    func start(appName: String = "", bundleID: String? = nil, auto: Bool = false, title: String? = nil, space: Space? = nil) async {
+    func start(appName: String = "", bundleID: String? = nil, auto: Bool = false, title: String? = nil, space: Space? = nil, video: Bool? = nil) async {
         guard current == nil, let container else { return }
         lastError = nil
         guard await MicRecorder.requestAccess() else {
@@ -188,12 +329,16 @@ final class MeetingRecorder {
         self.mic = mic
 
         let capture = SystemCapture()
-        let video = Self.recordScreen ? meeting.videoURL : nil
+        let wantsVideo = video ?? Self.recordScreen
+        let videoURL = wantsVideo ? meeting.videoURL : nil
         let slides = Self.captureSlides ? meeting.folder.appendingPathComponent("slides", isDirectory: true) : nil
+        videoProblem = nil
         do {
-            try await capture.start(audioURL: meeting.systemURL, videoURL: video, slidesFolder: slides, appBundleID: bundleID)
+            try await capture.start(audioURL: meeting.systemURL, videoURL: videoURL, slidesFolder: slides, appBundleID: bundleID,
+                                    wholeScreen: Self.wholeScreen || bundleID == nil)
             meeting.hasSystemAudio = true
-            meeting.hasVideo = video != nil
+            meeting.hasVideo = wantsVideo
+            videoOn = wantsVideo
             system = capture
         } catch {
             // Mic only. Ask for screen permission once so next time both sides are captured.
@@ -203,7 +348,10 @@ final class MeetingRecorder {
 
         current = meeting
         startedAt = Date()
+        isPaused = false
+        isMuted = false
         quietSince = nil
+        startLive()
         autoStopEnabledForCurrent = auto && Self.autoStop
         Audit.log(context, kind: "meeting", detail: "Started recording “\(name)”", space: spaceValue)
         try? context.save()
@@ -213,13 +361,22 @@ final class MeetingRecorder {
     func stop(reason: String? = nil) async {
         guard let meeting = current, let container else { return }
         let context = container.mainContext
+        stopLive()
         mic?.stop()
         if let system {
             await system.stop()
             meeting.slideFiles = system.slideFiles
+            meeting.videoOffset = system.videoOffset
+            let size = (try? FileManager.default.attributesOfItem(atPath: meeting.videoURL.path)[.size] as? Int) ?? 0
+            meeting.hasVideo = size > 10_000
+            if let e = system.videoError { meeting.statusDetail = "Video: \(e)" }
         }
+        meeting.liveData = try? JSONEncoder().encode(liveLines)
         mic = nil
         system = nil
+        isPaused = false
+        isMuted = false
+        videoOn = false
         meeting.endedAt = Date()
         meeting.status = "transcribing"
         current = nil
@@ -234,6 +391,7 @@ final class MeetingRecorder {
 
     func discard() {
         guard let meeting = current, let container else { return }
+        stopLive()
         mic?.stop()
         let sys = system
         Task { await sys?.stop() }
@@ -293,7 +451,15 @@ enum MeetingProcessor {
             if meeting.hasSystemAudio, FileManager.default.fileExists(atPath: meeting.systemURL.path) {
                 let segs = try await SpeechEngine.shared.transcribe(meeting.systemURL, vocabulary: vocab)
                 let others = lines
-                let theirs = segs.map { TranscriptLine(speaker: "Others", start: $0.start, end: $0.end, text: $0.text) }
+                var theirs = segs.map { TranscriptLine(speaker: "Others", start: $0.start, end: $0.end, text: $0.text) }
+                if SpeakerSeparation.enabled {
+                    meeting.statusDetail = "Working out who said what…"
+                    if let turns = try? await SpeakerSeparation.turns(for: meeting.systemURL) {
+                        theirs = SpeakerSeparation.label(theirs, turns: turns)
+                    }
+                    await SpeakerSeparation.unload()
+                    meeting.statusDetail = "Turning speech into text on this Mac…"
+                }
                 // Drop your-mic lines that are just the speaker echo of the other side.
                 lines = others.filter { mine in
                     !theirs.contains { abs($0.start - mine.start) < 3 && similarity($0.text, mine.text) > 0.7 }
@@ -333,6 +499,7 @@ enum MeetingProcessor {
             Audit.log(context, kind: "meeting", detail: "Notes ready for “\(meeting.title)”", space: meeting.space)
             try? context.save()
             Notifier.post(title: "Meeting notes ready", body: meeting.title)
+            await DecisionCapture.capture(from: meeting, context: context)
             Task { await Indexer.shared.indexMeeting(meeting, context: context) }
         } catch {
             meeting.status = "failed"

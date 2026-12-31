@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		5D0A00000000000000000012 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0A00000000000000000011 /* WhisperKit */; };
+		5D0A00000000000000000014 /* SpeakerKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0A00000000000000000013 /* SpeakerKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5D0A00000000000000000012 /* WhisperKit in Frameworks */,
+				5D0A00000000000000000014 /* SpeakerKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -71,6 +73,7 @@
 			name = Shadow;
 			packageProductDependencies = (
 				5D0A00000000000000000011 /* WhisperKit */,
+				5D0A00000000000000000013 /* SpeakerKit */,
 			);
 			productName = Shadow;
 			productReference = 5D0A00000000000000000001 /* Shadow.app */;
@@ -293,6 +296,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5D0A00000000000000000010 /* XCRemoteSwiftPackageReference "WhisperKit" */;
 			productName = WhisperKit;
+		};
+		5D0A00000000000000000013 /* SpeakerKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5D0A00000000000000000010 /* XCRemoteSwiftPackageReference "WhisperKit" */;
+			productName = SpeakerKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

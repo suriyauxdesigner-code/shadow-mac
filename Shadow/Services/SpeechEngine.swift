@@ -150,6 +150,31 @@ final class SpeechEngine {
         return out.sorted { $0.start < $1.start }
     }
 
+    /// Transcribes 16 kHz mono samples (used for the live transcript during a meeting).
+    func transcribe(samples: [Float], vocabulary: [String] = []) async throws -> [SpeechSegment] {
+        guard let pipe else { throw SpeechError.notReady }
+        let options = DecodingOptions(
+            verbose: false,
+            task: .transcribe,
+            language: Self.language,
+            temperature: 0,
+            usePrefillPrompt: true,
+            detectLanguage: Self.language == nil,
+            skipSpecialTokens: true,
+            withoutTimestamps: false
+        )
+        let results = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
+        var out: [SpeechSegment] = []
+        for result in results {
+            for seg in result.segments {
+                let text = Self.clean(seg.text)
+                if text.isEmpty { continue }
+                out.append(SpeechSegment(start: Double(seg.start), end: Double(seg.end), text: text))
+            }
+        }
+        return out.sorted { $0.start < $1.start }
+    }
+
     nonisolated static func clean(_ text: String) -> String {
         var t = text.replacingOccurrences(of: "<\\|[^|]*\\|>", with: "", options: .regularExpression)
         t = t.trimmingCharacters(in: .whitespacesAndNewlines)

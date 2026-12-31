@@ -78,6 +78,9 @@ final class DictationController {
         center.register(.capture, shortcut: Shortcut.load(HotKeyCenter.Action.capture.defaultsKey, default: .captureDefault)) { pressed in
             MainActor.assumeIsolated { if pressed { FloatingPanels.shared.toggleQuickCapture() } }
         }
+        center.register(.writingBar, shortcut: Shortcut.load(HotKeyCenter.Action.writingBar.defaultsKey, default: .writingDefault)) { pressed in
+            MainActor.assumeIsolated { if pressed { Task { await WritingBar.shared.showForSelection() } } }
+        }
         center.register(.meeting, shortcut: Shortcut.load(HotKeyCenter.Action.meeting.defaultsKey, default: .meetingDefault)) { pressed in
             MainActor.assumeIsolated {
                 guard pressed else { return }
@@ -203,12 +206,12 @@ final class DictationController {
                 var output = raw
                 if rewrite, let selected = selection {
                     phase = .polishing
-                    output = try await AISettings.client.chat(system: Prompts.rewriteSystem,
+                    output = try await AISettings.fast.chat(system: Prompts.rewriteSystem,
                                                              user: "Instruction: \(raw)\n\nText:\n\(selected)", json: false, numCtx: 8192)
                 } else if Self.style != .asSpoken {
                     phase = .polishing
                     let system = Self.style == .polished ? Prompts.formalDictationSystem : Prompts.dictationSystem
-                    if let polished = try? await AISettings.client.chat(system: system, user: raw, json: false, numCtx: 4096),
+                    if let polished = try? await AISettings.fast.chat(system: system, user: raw, json: false, numCtx: 4096),
                        !polished.isEmpty {
                         output = Self.applyVocabulary(polished, words: words)
                     }
@@ -222,6 +225,13 @@ final class DictationController {
                     phase = .done(typed ? output : "Copied — press ⌘V to paste. (Allow Shadow in Accessibility to type it for you.)")
                     if !typed { TextInserter.requestTrust() }
                     scheduleHide()
+                    if typed && !rewrite && WritingBar.afterDictation {
+                        let inserted = output
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(900))
+                            WritingBar.shared.showAfterInsert(inserted)
+                        }
+                    }
                 }
                 if let context {
                     context.insert(DictationEntry(text: output, raw: raw, mode: rewrite ? "rewrite" : (wasNote ? "note" : "dictate"),

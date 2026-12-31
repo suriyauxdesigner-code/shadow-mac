@@ -119,7 +119,7 @@ final class ScreenshotInbox {
     static var enabled: Bool { UserDefaults.standard.bool(forKey: "screenshotInbox") }
 
     nonisolated static var storeFolder: URL {
-        let dir = FileStore.appSupport.appendingPathComponent("Screenshots", isDirectory: true)
+        let dir = FileStore.dataRoot.appendingPathComponent("Screenshots", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

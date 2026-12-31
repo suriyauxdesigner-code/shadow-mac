@@ -4,7 +4,7 @@ import SwiftData
 /// Settings live inside the main window, in Shadow's own layout (no macOS settings window).
 struct SettingsView: View {
     enum Section: String, CaseIterable, Identifiable {
-        case general, ai, speech, meetings, dictation, capture, figma, privacy, data, permissions, updates
+        case general, ai, speech, meetings, dictation, capture, figma, privacy, data, demo, permissions, updates
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -17,6 +17,7 @@ struct SettingsView: View {
             case .figma: return "Figma helper"
             case .privacy: return "Privacy & accuracy"
             case .data: return "Backup & data"
+            case .demo: return "Demo data"
             case .permissions: return "Permissions"
             case .updates: return "Updates"
             }
@@ -32,6 +33,7 @@ struct SettingsView: View {
             case .figma: return "paintbrush.pointed"
             case .privacy: return "lock"
             case .data: return "externaldrive"
+            case .demo: return "testtube.2"
             case .permissions: return "checkmark.shield"
             case .updates: return "arrow.down.circle"
             }
@@ -75,6 +77,7 @@ struct SettingsView: View {
                     case .figma: FigmaSettings()
                     case .privacy: PrivacySettings()
                     case .data: DataSettings()
+                    case .demo: DemoSettings()
                     case .permissions: PermissionsSettings()
                     case .updates: UpdatesSettings()
                     }
@@ -137,34 +140,53 @@ private struct GeneralSettings: View {
 
 private struct AISettingsSection: View {
     @AppStorage("ollamaURL") private var url = AISettings.defaultURL
-    @AppStorage("ollamaModel") private var model = AISettings.defaultModel
+    @AppStorage("ollamaModel") private var accurate = AISettings.defaultModel
+    @AppStorage("fastModel") private var fast = ""
     @AppStorage("autoAnalyze") private var autoAnalyze = true
-    @State private var installed: [String] = []
-    @State private var status: String?
-    @State private var ok = false
+    @AppStorage("autoCaptureDecisions") private var autoCapture = true
+    @State private var runtime = AIRuntime.shared
     @State private var indexer = Indexer.shared
     @Environment(\.modelContext) private var context
+
+    private var others: [String] {
+        runtime.installed.filter { name in !name.contains("embed") && !AISettings.catalog.contains { $0.id == name || $0.id + ":latest" == name } }
+    }
 
     var body: some View {
         SettingsGroup {
             VStack(alignment: .leading, spacing: 10) {
                 AISetupStatusRow()
-                Text("Shadow runs Ollama on this Mac (it installs it by itself if needed) with \(AISettings.defaultModel). Nothing you add is sent online.")
+                Text("Everything runs on this Mac through Ollama. Pick a fast model for quick edits and an accurate one for meetings, decisions and documents. Nothing is sent online.")
                     .font(.sCaption).foregroundStyle(Theme.gray)
             }
             .padding(.vertical, 14)
             Hairline()
-            SettingRow(title: "Model", detail: status) {
-                if installed.isEmpty {
-                    TextField("Model", text: $model).textFieldStyle(.shadow).frame(width: 200)
-                } else {
-                    Dropdown(selection: $model, options: Array(Set(installed + [model])).sorted(), width: 220, title: { $0 })
-                }
+            SettingRow(title: "Fast", detail: "Grammar, tone, rewrites, dictation clean-up, task steps.") {
+                Dropdown(selection: Binding(get: { fast.isEmpty ? accurate : fast }, set: { fast = $0 }),
+                         options: slotOptions, width: 240, title: { AISettings.displayName($0) })
             }
             Hairline()
-            SettingRow(title: "Address", detail: "Only local addresses keep everything on this Mac.") {
-                TextField("Address", text: $url).textFieldStyle(.shadow).frame(width: 220)
+            SettingRow(title: "Accurate", detail: "Meeting notes, decisions, documents, Ask and PRD checks.") {
+                Dropdown(selection: $accurate, options: slotOptions.filter { $0 != AISettings.appleID }, width: 240, title: { AISettings.displayName($0) })
             }
+        }
+        SettingsGroup(title: "Models") {
+            ForEach(AISettings.catalog) { m in
+                ModelRow(info: m, isFast: (fast.isEmpty ? accurate : fast) == m.id, isAccurate: accurate == m.id,
+                         setFast: { fast = m.id }, setAccurate: { accurate = m.id })
+                Hairline()
+            }
+            ForEach(others, id: \.self) { name in
+                SettingRow(title: name, detail: "Installed") {
+                    Button("Remove") { Task { await runtime.remove(name) } }.buttonStyle(.shadowGhostSmall)
+                }
+                Hairline()
+            }
+            Text("Sizes are downloads. 16 GB Macs run models up to about 8 GB comfortably; bigger ones slow everything else down.")
+                .font(.sCaption).foregroundStyle(Theme.muted).padding(.vertical, 12)
+        }
+        SettingsGroup(title: "Behaviour") {
+            SettingSwitchRow(title: "Capture decisions from meetings", detail: "Shadow saves decisions it hears, with the exact words, and asks you to check them in the Inbox.", isOn: $autoCapture)
             Hairline()
             SettingSwitchRow(title: "Analyse new documents automatically", isOn: $autoAnalyze)
             Hairline()
@@ -172,22 +194,75 @@ private struct AISettingsSection: View {
                 Button("Rebuild") { Task { await indexer.refresh(context: context) } }.buttonStyle(.shadowSecondarySmall)
             }
             Hairline()
-            SettingRow(title: "Connection") {
-                Button("Test") { Task { await test() } }.buttonStyle(.shadowSecondarySmall)
+            SettingRow(title: "Address", detail: "Only local addresses keep everything on this Mac.") {
+                TextField("Address", text: $url).textFieldStyle(.shadow).frame(width: 220)
             }
         }
-        .task { await test() }
+        .task { await runtime.refreshInstalled() }
     }
 
-    private func test() async {
-        do {
-            let models = try await OllamaClient(baseURL: URL(string: url) ?? AISettings.baseURL, model: model).installedModels()
-            installed = models.filter { !$0.contains("embed") }
-            ok = models.contains { $0 == model || $0.hasPrefix(model + ":") || model.hasPrefix($0) }
-            status = ok ? "Connected · \(model) is ready" : (models.isEmpty ? "Running, no models yet" : "\(model) isn’t installed")
-        } catch {
-            ok = false
-            status = "The AI engine isn’t running yet"
+    private var slotOptions: [String] {
+        var ids = AISettings.catalog.map(\.id).filter { runtime.isInstalled($0) }
+        ids += others
+        if !ids.contains(accurate) { ids.append(accurate) }
+        if !fast.isEmpty && !ids.contains(fast) { ids.append(fast) }
+        return ids
+    }
+}
+
+private struct ModelRow: View {
+    let info: AIModelInfo
+    var isFast: Bool
+    var isAccurate: Bool
+    var setFast: () -> Void
+    var setAccurate: () -> Void
+    @State private var runtime = AIRuntime.shared
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(info.name).font(.sBodyStrong)
+                    Text(info.size).font(.sCaption).foregroundStyle(Theme.muted)
+                    if isFast { Pill(text: "Fast", color: Theme.blue) }
+                    if isAccurate { Pill(text: "Accurate", color: Theme.accentText) }
+                }
+                Text(info.note).font(.sCaption).foregroundStyle(Theme.gray)
+                HStack(spacing: 12) {
+                    meter("Speed", info.speed)
+                    meter("Quality", info.quality)
+                }
+                if let e = runtime.downloadErrors[info.id] { Text(e).font(.sCaption).foregroundStyle(Theme.amber) }
+                if info.apple && !AppleModel.isAvailable { Text(AppleModel.unavailableReason).font(.sCaption).foregroundStyle(Theme.muted) }
+            }
+            Spacer()
+            if let f = runtime.downloads[info.id] {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("Downloading · \(Int(f * 100))%").font(.sCaption).foregroundStyle(Theme.gray)
+                    ProgressBar(value: f).frame(width: 140)
+                }
+            } else if runtime.isInstalled(info.id) {
+                HStack(spacing: 6) {
+                    if !isFast { Button("Use for fast") { setFast() }.buttonStyle(.shadowSecondarySmall) }
+                    if !isAccurate && !info.apple { Button("Use for accurate") { setAccurate() }.buttonStyle(.shadowSecondarySmall) }
+                    if !info.apple && !isFast && !isAccurate {
+                        Button("Remove") { Task { await runtime.remove(info.id) } }.buttonStyle(.shadowGhostSmall)
+                    }
+                }
+            } else if !info.apple {
+                Button { Task { await runtime.download(info.id) } } label: { Label("Download", systemImage: "arrow.down.circle") }
+                    .buttonStyle(.shadowSecondarySmall)
+            }
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func meter(_ label: String, _ value: Int) -> some View {
+        HStack(spacing: 4) {
+            Text(label).font(.sMicro).foregroundStyle(Theme.muted)
+            ForEach(0..<3, id: \.self) { i in
+                Capsule().fill(i < value ? Theme.ink.opacity(0.7) : Theme.line2).frame(width: 12, height: 4)
+            }
         }
     }
 }
@@ -252,6 +327,10 @@ private struct MeetingSettings: View {
     @AppStorage("meetingRecordScreen") private var recordScreen = false
     @AppStorage("meetingSlides") private var slides = true
     @AppStorage("meetingPill") private var pill = true
+    @AppStorage("meetingVideoScope") private var scope = "window"
+    @AppStorage("meetingVideoQuality") private var quality = "standard"
+    @AppStorage("meetingLiveTranscript") private var live = true
+    @AppStorage("separateSpeakers") private var separate = true
 
     var body: some View {
         SettingsGroup(title: "Detection") {
@@ -266,9 +345,21 @@ private struct MeetingSettings: View {
         SettingsGroup(title: "Recording") {
             SettingSwitchRow(title: "Save slides", detail: "Keeps a still each time the shared screen changes, with its text.", isOn: $slides)
             Hairline()
-            SettingSwitchRow(title: "Record the call window", detail: "Saves a video of the meeting app’s window (uses more disk).", isOn: $recordScreen)
+            SettingSwitchRow(title: "Record video by default", detail: "You can still switch between audio only and audio + video from the floating controls.", isOn: $recordScreen)
             Hairline()
-            SettingSwitchRow(title: "Show the recording pill", detail: "A small timer with a stop button at the top of the screen.", isOn: $pill)
+            SettingRow(title: "What the video shows") {
+                PillTabs(options: ["window", "screen"], selection: $scope, title: { $0 == "window" ? "Call window" : "Whole screen" })
+            }
+            Hairline()
+            SettingRow(title: "Video quality", detail: quality == "high" ? "About 1 GB per hour" : (quality == "low" ? "About 250 MB per hour" : "About 500 MB per hour")) {
+                PillTabs(options: ["low", "standard", "high"], selection: $quality, title: { $0.capitalized })
+            }
+            Hairline()
+            SettingSwitchRow(title: "Live transcript", detail: "Shows who’s saying what while the meeting runs (hover the floating pill). A more accurate pass runs afterwards.", isOn: $live)
+            Hairline()
+            SettingSwitchRow(title: "Tell speakers apart", detail: "After the meeting, splits the other side into Speaker 1, 2, 3… Rename them once in the transcript.", isOn: $separate)
+            Hairline()
+            SettingSwitchRow(title: "Show the floating controls", detail: "Timer, pause, mute, mark and the live transcript at the top of the screen.", isOn: $pill)
             Hairline()
             SettingRow(title: "Start or stop from anywhere") {
                 ShortcutRecorder(action: .meeting, fallback: .meetingDefault)
@@ -280,6 +371,7 @@ private struct MeetingSettings: View {
 private struct DictationSettings: View {
     @AppStorage("dictationEnabled") private var enabled = true
     @AppStorage("dictationHold") private var hold = false
+    @AppStorage("writingBarAfterDictation") private var bar = true
 
     var body: some View {
         SettingsGroup {
@@ -288,7 +380,13 @@ private struct DictationSettings: View {
             Hairline()
             SettingRow(title: "Dictate") { ShortcutRecorder(action: .dictate, fallback: .dictateDefault) }
             Hairline()
-            SettingRow(title: "Rewrite selection") { ShortcutRecorder(action: .rewrite, fallback: .rewriteDefault) }
+            SettingRow(title: "Rewrite selection by voice") { ShortcutRecorder(action: .rewrite, fallback: .rewriteDefault) }
+            Hairline()
+            SettingRow(title: "Writing bar on selected text", detail: "Fix grammar, rephrase, change tone or length of any selected text.") {
+                ShortcutRecorder(action: .writingBar, fallback: .writingDefault)
+            }
+            Hairline()
+            SettingSwitchRow(title: "Show the writing bar after dictating", detail: "A small bar appears next to what you dictated, so you can fix or reword it in one click.", isOn: $bar)
             Hairline()
             SettingRow(title: "Key behaviour") {
                 PillTabs(options: [false, true], selection: $hold, title: { $0 ? "Hold to talk" : "Press to toggle" })
@@ -525,5 +623,59 @@ private struct UpdatesSettings: View {
         }
         Text("Updates replace only the app; your notes, tasks, meetings and documents stay where they are.")
             .font(.sCaption).foregroundStyle(Theme.gray)
+    }
+}
+
+
+// MARK: - Demo data
+
+private struct DemoSettings: View {
+    @Environment(\.overlay) private var overlay
+    @State private var pack = DemoSeeder.findPack()
+    @State private var seeder = DemoSeeder.shared
+
+    var body: some View {
+        SettingsGroup {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("Demo data").font(.sBodyStrong)
+                    if FileStore.isDemo { Pill(text: "On now", color: Theme.orange) }
+                }
+                Text("Fills Shadow with sample meetings, transcripts, decisions, documents, tasks and notes so you can see how everything works. It runs in a separate copy: your real data isn’t touched, and turning it off brings your data back.")
+                    .font(.sCaption).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 14)
+            Hairline()
+            SettingRow(title: "Use demo data", detail: FileStore.isDemo ? "Shadow restarts on your real data when you turn this off." : "Shadow restarts on demo data.") {
+                ShadowSwitch(isOn: Binding(get: { FileStore.isDemo }, set: { toggle($0) }))
+            }
+            Hairline()
+            SettingRow(title: "Demo pack", detail: pack.map { "Found: \($0.lastPathComponent) in \($0.deletingLastPathComponent().lastPathComponent)" } ?? "Not found. Shadow looks for shadow-demo-pack.json in your home folders. Without it, a smaller built-in sample is used.") {
+                Button("Look again") { pack = DemoSeeder.findPack() }.buttonStyle(.shadowGhostSmall)
+            }
+            if FileStore.isDemo {
+                Hairline()
+                SettingRow(title: "Reload demo data", detail: seeder.status.isEmpty ? "Clears the demo copy and fills it again." : seeder.status) {
+                    Button("Reload") { reload() }.buttonStyle(.shadowSecondarySmall).disabled(seeder.busy)
+                }
+            }
+        }
+    }
+
+    private func toggle(_ on: Bool) {
+        overlay?.confirm(on ? "Switch to demo data?" : "Switch back to your data?",
+                         message: on ? "Shadow restarts with sample data in a separate copy. Your own data stays exactly as it is." : "Shadow restarts on your own data. The demo copy is kept until you reload it.",
+                         confirmTitle: "Restart Shadow") {
+            UserDefaults.standard.set(on, forKey: "demoMode")
+            if on { UserDefaults.standard.set(true, forKey: "demoNeedsSeed") }
+            UserDefaults.standard.synchronize()
+            Relauncher.relaunch()
+        }
+    }
+
+    private func reload() {
+        overlay?.confirm("Reload demo data?", message: "The demo copy is cleared and filled again from the demo pack.", confirmTitle: "Reload") {
+            Task { await seeder.reseed() }
+        }
     }
 }

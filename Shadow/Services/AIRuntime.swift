@@ -61,9 +61,72 @@ final class AIRuntime {
             }
             try await ensureModel(base: base, model: AISettings.model)
             phase = .ready
+            await refreshInstalled()
         } catch {
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    // MARK: - Models (download / remove / list)
+
+    /// Installed model names, refreshed in the background. Read from anywhere.
+    nonisolated(unsafe) static var installedCache: [String] = []
+    private(set) var installed: [String] = []
+    private(set) var downloads: [String: Double] = [:]
+    private(set) var downloadErrors: [String: String] = [:]
+
+    func refreshInstalled() async {
+        let list = (try? await OllamaClient(baseURL: AISettings.baseURL, model: AISettings.model).installedModels()) ?? []
+        installed = list
+        Self.installedCache = list
+    }
+
+    func isInstalled(_ model: String) -> Bool {
+        if model == AISettings.appleID { return AppleModel.isAvailable }
+        return installed.contains { $0 == model || $0 == model + ":latest" }
+    }
+
+    func download(_ model: String) async {
+        guard downloads[model] == nil, model != AISettings.appleID else { return }
+        downloads[model] = 0
+        downloadErrors[model] = nil
+        defer { downloads[model] = nil }
+        do {
+            if !(await Self.isServing(AISettings.baseURL)) { await ensureReady() }
+            var request = URLRequest(url: AISettings.baseURL.appendingPathComponent("api/pull"))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.timeoutInterval = 60 * 60 * 3
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["model": model, "stream": true])
+            let (bytes, _) = try await URLSession.shared.bytes(for: request)
+            for try await line in bytes.lines {
+                guard let data = line.data(using: .utf8),
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                if let error = obj["error"] as? String {
+                    let lower = error.lowercased()
+                    downloadErrors[model] = lower.contains("newer version") || lower.contains("upgrade")
+                        ? "This model needs a newer Ollama. Quit Ollama, update it from ollama.com, then try again."
+                        : "Download failed: \(error)"
+                    break
+                }
+                let total = (obj["total"] as? NSNumber)?.doubleValue ?? 0
+                let done = (obj["completed"] as? NSNumber)?.doubleValue ?? 0
+                if total > 0 { downloads[model] = min(1, done / total) }
+                if obj["status"] as? String == "success" { break }
+            }
+        } catch {
+            downloadErrors[model] = "Download failed. Check your internet and try again."
+        }
+        await refreshInstalled()
+    }
+
+    func remove(_ model: String) async {
+        var request = URLRequest(url: AISettings.baseURL.appendingPathComponent("api/delete"))
+        request.httpMethod = "DELETE"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["model": model])
+        _ = try? await URLSession.shared.data(for: request)
+        await refreshInstalled()
     }
 
     func retry() {

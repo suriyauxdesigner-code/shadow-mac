@@ -24,6 +24,12 @@ final class Meeting {
     var transcriptData: Data? = nil
     var notesData: Data? = nil
     var speakerNames: [String] = []
+    // v1.1
+    var videoOffset: Double = 0
+    var bookmarksData: Data? = nil
+    var liveData: Data? = nil
+    var attendees: [String] = []
+    var isDemo: Bool = false
 
     init(title: String, space: Space, appName: String) {
         self.title = title
@@ -39,6 +45,16 @@ final class Meeting {
     var videoURL: URL { folder.appendingPathComponent("screen.mp4") }
     var duration: TimeInterval { (endedAt ?? Date()).timeIntervalSince(startedAt) }
     var isBusy: Bool { status == "recording" || status == "transcribing" || status == "writing" }
+    var bookmarks: [MeetingBookmark] {
+        get { bookmarksData.flatMap { try? JSONDecoder().decode([MeetingBookmark].self, from: $0) } ?? [] }
+        set { bookmarksData = try? JSONEncoder().encode(newValue) }
+    }
+    /// Speakers in the transcript, in order of first appearance.
+    var speakers: [String] {
+        var seen: [String] = []
+        for l in transcript where !seen.contains(l.speaker) { seen.append(l.speaker) }
+        return seen
+    }
 
     var transcript: [TranscriptLine] {
         get { transcriptData.flatMap { try? JSONDecoder().decode([TranscriptLine].self, from: $0) } ?? [] }
@@ -53,6 +69,12 @@ final class Meeting {
     var transcriptText: String {
         transcript.map { "[\(formatClock($0.start))] \($0.speaker): \($0.text)" }.joined(separator: "\n")
     }
+}
+
+struct MeetingBookmark: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var time: Double
+    var label: String
 }
 
 struct TranscriptLine: Codable, Identifiable, Hashable {
@@ -108,7 +130,7 @@ func formatDuration(_ seconds: Double) -> String {
 
 enum MeetingStore {
     static var root: URL {
-        let dir = FileStore.appSupport.appendingPathComponent("Meetings", isDirectory: true)
+        let dir = FileStore.dataRoot.appendingPathComponent("Meetings", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -123,16 +145,59 @@ enum MeetingStore {
 // MARK: - Decisions
 
 enum DecisionStatus: String, CaseIterable, Identifiable, Codable {
-    case proposed, decided, revisit, reversed
+    case proposed, decided, implementing, implemented, revisit, superseded, reversed
     var id: String { rawValue }
     var title: String {
         switch self {
         case .proposed: return "Proposed"
         case .decided: return "Decided"
+        case .implementing: return "Implementing"
+        case .implemented: return "Implemented"
         case .revisit: return "To revisit"
+        case .superseded: return "Superseded"
         case .reversed: return "Reversed"
         }
     }
+    var icon: String {
+        switch self {
+        case .proposed: return "circle.dashed"
+        case .decided: return "circle.circle"
+        case .implementing: return "circle.lefthalf.filled"
+        case .implemented: return "checkmark.circle.fill"
+        case .revisit: return "arrow.clockwise.circle"
+        case .superseded: return "arrow.uturn.right.circle"
+        case .reversed: return "xmark.circle"
+        }
+    }
+    /// Still in force (not replaced or reversed).
+    var isActive: Bool { self != .superseded && self != .reversed }
+}
+
+struct Assumption: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var text: String
+    /// holding, changed, unknown
+    var status: String = "holding"
+    var note: String = ""
+    var source: String = ""
+}
+
+struct DecisionChange: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var at: Date = Date()
+    /// change, comment, capture, review, status
+    var kind: String
+    var who: String = "You"
+    var field: String = ""
+    var oldValue: String = ""
+    var newValue: String = ""
+    var text: String = ""
+}
+
+struct DecisionAlternative: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var title: String
+    var note: String = ""
 }
 
 struct EvidenceLink: Codable, Identifiable, Hashable {
@@ -145,6 +210,10 @@ struct EvidenceLink: Codable, Identifiable, Hashable {
     var location: String
     var verified: Bool
     var addedAt: Date = Date()
+    var speaker: String? = nil
+    var time: Double? = nil
+    /// Which decision field this quote backs (statement, why, owner, alternatives…).
+    var field: String? = nil
 }
 
 @Model
@@ -167,10 +236,88 @@ final class Decision {
     var reviewDate: Date? = nil
     var origin: String = "manual"
     var evidenceData: Data? = nil
+    // v1.1 — Figma decision record
+    var number: Int = 0
+    var topic: String = ""
+    var beforeThis: String = ""
+    var labels: [String] = []
+    var contributors: [String] = []
+    var reversibility: String = "two-way"
+    var confidence: String = "medium"
+    var kind: String = "Product"
+    var replacesID: UUID? = nil
+    var relatedIDs: [UUID] = []
+    var dependsOnIDs: [UUID] = []
+    var meetingID: UUID? = nil
+    var documentID: UUID? = nil
+    var capturedFrom: String = ""
+    var needsCheck: Bool = false
+    var conflictID: UUID? = nil
+    var conflictNote: String = ""
+    var expected: String = ""
+    var actual: String = ""
+    var outcomeRaw: String = ""
+    var snoozedUntil: Date? = nil
+    var assumptionsData: Data? = nil
+    var historyData: Data? = nil
+    var alternativesData: Data? = nil
+    var isDemo: Bool = false
 
     init(title: String, space: Space) {
         self.title = title
         self.spaceRaw = space.rawValue
+    }
+
+    var displayID: String { number > 0 ? "DEC-\(number)" : "DEC-new" }
+    var displayTitle: String { title.isEmpty ? "Untitled decision" : title }
+    var assumptions: [Assumption] {
+        get { assumptionsData.flatMap { try? JSONDecoder().decode([Assumption].self, from: $0) } ?? [] }
+        set { assumptionsData = try? JSONEncoder().encode(newValue) }
+    }
+    var history: [DecisionChange] {
+        get { historyData.flatMap { try? JSONDecoder().decode([DecisionChange].self, from: $0) } ?? [] }
+        set { historyData = try? JSONEncoder().encode(newValue) }
+    }
+    /// Options that were not chosen, with the reason. Falls back to the older plain list.
+    var rejected: [DecisionAlternative] {
+        get {
+            if let d = alternativesData, let v = try? JSONDecoder().decode([DecisionAlternative].self, from: d) { return v }
+            return alternatives.map { DecisionAlternative(title: $0) }
+        }
+        set {
+            alternativesData = try? JSONEncoder().encode(newValue)
+            alternatives = newValue.map(\.title)
+        }
+    }
+    var isReviewDue: Bool {
+        guard status.isActive, let r = reviewDate else { return false }
+        if let s = snoozedUntil, s > Date() { return false }
+        return r <= Calendar.current.date(byAdding: .day, value: 7, to: Date())!
+    }
+    var isReviewOverdue: Bool {
+        guard status.isActive, let r = reviewDate else { return false }
+        if let s = snoozedUntil, s > Date() { return false }
+        return r < Calendar.current.startOfDay(for: Date())
+    }
+    var hasChangedAssumption: Bool { assumptions.contains { $0.status == "changed" } }
+    var needsAttention: Bool { status.isActive && (hasChangedAssumption || conflictID != nil) }
+
+    func log(_ change: DecisionChange) {
+        var h = history
+        h.append(change)
+        history = h
+        updatedAt = Date()
+    }
+
+    /// Records a field edit so it can be shown in Activity and undone.
+    func recordEdit(_ field: String, from old: String, to new: String) {
+        guard old != new else { return }
+        log(DecisionChange(kind: "change", field: field, oldValue: old, newValue: new))
+    }
+
+    static func nextNumber(in context: ModelContext) -> Int {
+        let all = (try? context.fetch(FetchDescriptor<Decision>())) ?? []
+        return max(100, all.map(\.number).max() ?? 100) + 1
     }
 
     var space: Space { Space(rawValue: spaceRaw) ?? .work }

@@ -71,7 +71,7 @@ final class FloatingPanels {
     func showMeetingPrompt(appName: String) {
         promptApp = appName
         prompt?.orderOut(nil)
-        prompt = makePanel(size: NSSize(width: 380, height: 132), key: false) { MeetingPromptView(appName: appName) }
+        prompt = makePanel(size: NSSize(width: 400, height: 132), key: false) { MeetingPromptView(appName: appName) }
         if let prompt {
             place(prompt, top: 12, right: 16)
             prompt.orderFrontRegardless()
@@ -84,14 +84,29 @@ final class FloatingPanels {
 
     func showRecordingPill() {
         guard UserDefaults.standard.object(forKey: "meetingPill") as? Bool ?? true else { return }
-        if pill == nil { pill = makePanel(size: NSSize(width: 250, height: 52), key: false) { RecordingPill() } }
+        if pill == nil { pill = makePanel(size: NSSize(width: 300, height: 56), key: false) { RecordingPill() } }
         if let pill {
             place(pill, top: 10, right: 16)
             pill.orderFrontRegardless()
         }
     }
 
-    func hideRecordingPill() { pill?.orderOut(nil) }
+    func hideRecordingPill() {
+        pill?.orderOut(nil)
+        pill = nil
+    }
+
+    /// Grows the pill into the live panel (top-right corner stays put).
+    func resizePill(expanded: Bool) {
+        guard let pill else { return }
+        let size = expanded ? NSSize(width: 400, height: 520) : NSSize(width: 300, height: 56)
+        var frame = pill.frame
+        let top = frame.maxY
+        let right = frame.maxX
+        frame.size = size
+        frame.origin = NSPoint(x: right - size.width, y: top - size.height)
+        pill.setFrame(frame, display: true, animate: true)
+    }
 
     // MARK: Quick capture
 
@@ -125,18 +140,30 @@ struct LevelBars: View {
     var level: Float
     var color: Color = Theme.accent
     var count = 18
+    /// Keep a gentle movement even when quiet, so it's obvious Shadow is listening.
+    var alive = true
 
     var body: some View {
-        HStack(spacing: 2.5) {
-            ForEach(0..<count, id: \.self) { i in
-                let center = Float(count) / 2
-                let falloff = 1 - abs(Float(i) - center) / center * 0.65
-                let h = max(3, CGFloat(min(1, level * falloff * Float.random(in: 0.75...1.15))) * 26)
-                Capsule().fill(color).frame(width: 3, height: h)
+        TimelineView(.animation(minimumInterval: 1 / 24)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 2.5) {
+                ForEach(0..<count, id: \.self) { i in
+                    Capsule().fill(color).frame(width: 3, height: height(i, t))
+                }
             }
+            .frame(height: 28)
         }
-        .frame(height: 28)
-        .animation(.easeOut(duration: 0.08), value: level)
+    }
+
+    private func height(_ i: Int, _ t: Double) -> CGFloat {
+        let center = Double(count - 1) / 2
+        let falloff = 1 - abs(Double(i) - center) / max(center, 1) * 0.55
+        let wave = (sin(t * 9 + Double(i) * 0.9) + 1) / 2
+        let jitter = (sin(t * 23 + Double(i) * 2.3) + 1) / 2
+        let l = Double(level)
+        let idle = alive ? 0.10 + 0.08 * wave : 0
+        let v = max(idle, l * falloff * (0.55 + 0.3 * wave + 0.15 * jitter))
+        return max(3, CGFloat(min(1, v)) * 26)
     }
 }
 
@@ -154,7 +181,7 @@ private struct DictationHUD: View {
                 }
                 Spacer(minLength: 6)
                 if dictation.isListening {
-                    LevelBars(level: dictation.level, count: 10)
+                    LevelBars(level: dictation.level, color: dictation.level > 0.12 ? Theme.accent : Theme.muted, count: 14)
                 }
             }
             .padding(.horizontal, 16)
@@ -165,8 +192,14 @@ private struct DictationHUD: View {
     @ViewBuilder private var icon: some View {
         switch dictation.phase {
         case .listening:
-            Circle().fill(Theme.red).frame(width: 10, height: 10)
+            TimelineView(.animation(minimumInterval: 1 / 24)) { ctx in
+                let pulse = (sin(ctx.date.timeIntervalSinceReferenceDate * 5) + 1) / 2
+                ZStack {
+                    Circle().fill(Theme.red.opacity(0.18)).frame(width: 22 + CGFloat(dictation.level) * 14 + pulse * 4)
+                    Circle().fill(Theme.red).frame(width: 10, height: 10)
+                }
                 .frame(width: 34, height: 34).background(Circle().fill(Theme.redSoft))
+            }
         case .transcribing, .polishing:
             Spinner(size: 16).frame(width: 34, height: 34).background(Circle().fill(Theme.soft))
         case .done:
@@ -218,12 +251,18 @@ private struct MeetingPromptView: View {
                     Spacer()
                 }
                 HStack(spacing: 8) {
+                    Button("Not now") { MeetingRecorder.shared.dismissDetection() }.buttonStyle(.shadowGhostSmall)
                     Spacer()
-                    Button("Not now") { MeetingRecorder.shared.dismissDetection() }.buttonStyle(.shadowSecondarySmall)
                     Button {
-                        MeetingRecorder.shared.acceptDetection()
+                        MeetingRecorder.shared.acceptDetection(video: false)
                     } label: {
-                        Label("Start notes", systemImage: "record.circle")
+                        Label("Audio", systemImage: "waveform")
+                    }
+                    .buttonStyle(.shadowSecondarySmall)
+                    Button {
+                        MeetingRecorder.shared.acceptDetection(video: true)
+                    } label: {
+                        Label("Audio + video", systemImage: "video.fill")
                     }
                     .buttonStyle(.shadowPrimarySmall)
                 }
@@ -235,29 +274,93 @@ private struct MeetingPromptView: View {
 
 private struct RecordingPill: View {
     @State private var recorder = MeetingRecorder.shared
+    @State private var expanded = false
+    @State private var pinned = false
+    @State private var collapseTask: Task<Void, Never>?
 
     var body: some View {
         PanelCard {
-            HStack(spacing: 10) {
-                Circle().fill(Theme.red).frame(width: 8, height: 8)
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(formatClock(Date().timeIntervalSince(recorder.startedAt ?? Date())))
-                        .font(.sBodySStrong).monospacedDigit().foregroundStyle(Theme.ink)
+            VStack(alignment: .leading, spacing: 0) {
+                topRow
+                    .frame(height: 40)
+                if expanded {
+                    Hairline().padding(.horizontal, -14)
+                    VStack(alignment: .leading, spacing: 12) {
+                        RecordingControls(compact: true)
+                        HStack {
+                            Text("Live transcript").font(.sCaptionStrong).foregroundStyle(Theme.gray)
+                            Spacer()
+                            Button(pinned ? "Unpin" : "Keep open") { pinned.toggle() }.buttonStyle(.shadowGhostSmall)
+                        }
+                        LiveTranscriptList(maxHeight: .infinity)
+                        HStack(spacing: 8) {
+                            Button("Open in Shadow") {
+                                NSApp.activate()
+                                AppNav.shared.go(.meetings)
+                            }
+                            .buttonStyle(.shadowSecondarySmall)
+                            Spacer()
+                            Button("Discard") { recorder.discard() }.buttonStyle(.shadowGhostSmall)
+                            Button { Task { await MeetingRecorder.shared.stop() } } label: { Label("Stop & write notes", systemImage: "stop.fill") }
+                                .buttonStyle(.shadowPrimarySmall)
+                        }
+                    }
+                    .padding(.top, 12)
+                    .transition(.opacity)
                 }
-                LevelBars(level: max(recorder.level, recorder.othersLevel), count: 8)
-                Spacer(minLength: 4)
-                Button {
-                    Task { await MeetingRecorder.shared.stop() }
-                } label: {
-                    Image(systemName: "stop.fill").font(.system(size: 10)).foregroundStyle(Theme.bg)
-                        .frame(width: 26, height: 26).background(Circle().fill(Theme.ink))
-                }
-                .buttonStyle(.plain)
-                .help("Stop and write notes")
             }
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.bottom, expanded ? 14 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .onHover { inside in
+            if inside {
+                collapseTask?.cancel()
+                if !expanded { setExpanded(true) }
+            } else if !pinned {
+                collapseTask?.cancel()
+                collapseTask = Task {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    if !Task.isCancelled { setExpanded(false) }
+                }
+            }
+        }
+    }
+
+    private var topRow: some View {
+        HStack(spacing: 10) {
+            Circle().fill(recorder.isPaused ? Theme.orange : Theme.red).frame(width: 8, height: 8)
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                Text(recorder.isPaused ? "Paused" : formatClock(Date().timeIntervalSince(recorder.startedAt ?? Date())))
+                    .font(.sBodySStrong).monospacedDigit().foregroundStyle(Theme.ink)
+            }
+            LevelBars(level: max(recorder.level, recorder.othersLevel), count: 9)
+            if recorder.videoOn {
+                Image(systemName: "video.fill").font(.system(size: 10)).foregroundStyle(Theme.redText).help("Recording video")
+            }
+            Spacer(minLength: 4)
+            Button { recorder.togglePause() } label: {
+                Image(systemName: recorder.isPaused ? "play.fill" : "pause.fill").font(.system(size: 10)).foregroundStyle(Theme.ink)
+                    .frame(width: 26, height: 26).background(Circle().fill(Theme.soft))
+            }
+            .buttonStyle(.plain)
+            .help(recorder.isPaused ? "Resume" : "Pause")
+            Button {
+                Task { await MeetingRecorder.shared.stop() }
+            } label: {
+                Image(systemName: "stop.fill").font(.system(size: 10)).foregroundStyle(Theme.bg)
+                    .frame(width: 26, height: 26).background(Circle().fill(Theme.ink))
+            }
+            .buttonStyle(.plain)
+            .help("Stop and write notes")
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { pinned.toggle(); setExpanded(true) }
+    }
+
+    private func setExpanded(_ value: Bool) {
+        withAnimation(.easeOut(duration: 0.18)) { expanded = value }
+        FloatingPanels.shared.resizePill(expanded: value)
     }
 }
 

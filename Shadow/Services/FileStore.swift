@@ -12,14 +12,24 @@ enum FileStore {
         return dir
     }()
 
+    /// True while Shadow runs on demo data (a separate store and folders; real data is untouched).
+    static let isDemo: Bool = UserDefaults.standard.bool(forKey: "demoMode")
+
+    /// Where documents, meetings, screenshots and exports live. Demo mode uses its own folder.
+    static let dataRoot: URL = {
+        let dir = isDemo ? appSupport.appendingPathComponent("Demo", isDirectory: true) : appSupport
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
     static var originals: URL {
-        let dir = appSupport.appendingPathComponent("Originals", isDirectory: true)
+        let dir = dataRoot.appendingPathComponent("Originals", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
     static var backups: URL {
-        let dir = appSupport.appendingPathComponent("Exports", isDirectory: true)
+        let dir = dataRoot.appendingPathComponent("Exports", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

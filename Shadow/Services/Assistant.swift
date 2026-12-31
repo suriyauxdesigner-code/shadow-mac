@@ -13,7 +13,7 @@ enum Assistant {
         if !task.details.isEmpty { context += "\nDetails: \(task.details)" }
         if let quote = task.sourceQuote { context += "\nSource text: \"\(quote)\"" }
         if let source = task.sourceTitle { context += "\nFrom document: \(source)" }
-        let reply = try await AISettings.client.json(StepsReply.self, system: Prompts.stepsSystem, user: context, numCtx: 4096)
+        let reply = try await AISettings.fast.json(StepsReply.self, system: Prompts.stepsSystem, user: context, numCtx: 4096)
         return reply.steps.values.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
@@ -51,7 +51,7 @@ enum Assistant {
     }
 
     static func recap(from notes: String) async throws -> String {
-        try await AISettings.client.chat(system: Prompts.recapSystem, user: notes, json: false, numCtx: 8192)
+        try await AISettings.fast.chat(system: Prompts.recapSystem, user: notes, json: false, numCtx: 8192)
     }
 
     static func rewriteCopy(_ text: String, rules: String, goal: String) async throws -> [String] {
@@ -62,7 +62,7 @@ enum Assistant {
         Text to rewrite:
         \(text)
         """
-        let reply = try await AISettings.client.json(CopyReply.self, system: Prompts.copySystem, user: input, numCtx: 4096)
+        let reply = try await AISettings.fast.json(CopyReply.self, system: Prompts.copySystem, user: input, numCtx: 4096)
         return reply.options.values
     }
 

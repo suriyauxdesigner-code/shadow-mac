@@ -544,10 +544,10 @@ struct WritingToolsView: View {
     Buttons start with a verb.
     """
     enum Tool: String, CaseIterable, Identifiable {
-        case copy = "UX copy", recap = "Recap message", update = "Status update"
+        case editor = "Grammar & tone", copy = "UX copy", recap = "Recap message", update = "Status update"
         var id: String { rawValue }
     }
-    @State private var tool: Tool = .copy
+    @State private var tool: Tool = .editor
 
     // UX copy
     @State private var input = ""
@@ -575,10 +575,11 @@ struct WritingToolsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                PageHeader(title: "Writing tools", subtitle: "UI copy, recaps and status updates. Everything runs on your Mac.")
+                PageHeader(title: "Writing tools", subtitle: "Grammar, tone, UI copy, recaps and status updates. Everything runs on your Mac.")
                 PillTabs(options: Tool.allCases, selection: $tool, title: { $0.rawValue })
                 if let error { ErrorBanner(message: error) { self.error = nil } }
                 switch tool {
+                case .editor: TextEditorTool()
                 case .copy: copyTool
                 case .recap: recapTool
                 case .update: updateTool

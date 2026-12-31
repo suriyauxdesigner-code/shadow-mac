@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 enum SidebarItem: String, Hashable, CaseIterable {
-    case today, tasks, planner, meetings, library, notes
+    case today, inbox, tasks, planner, meetings, library, notes
     case decisions, ask, designCheck
     case feedback, wins, tools, dictation, screenshots, evidence
     case settings
@@ -10,6 +10,7 @@ enum SidebarItem: String, Hashable, CaseIterable {
     var title: String {
         switch self {
         case .today: return "Home"
+        case .inbox: return "Inbox"
         case .tasks: return "Tasks"
         case .planner: return "Planner"
         case .meetings: return "Meetings"
@@ -31,6 +32,7 @@ enum SidebarItem: String, Hashable, CaseIterable {
     var icon: String {
         switch self {
         case .today: return "house"
+        case .inbox: return "tray"
         case .tasks: return "checklist"
         case .planner: return "calendar"
         case .meetings: return "waveform"
@@ -49,9 +51,9 @@ enum SidebarItem: String, Hashable, CaseIterable {
         }
     }
 
-    static let main: [SidebarItem] = [.today, .tasks, .planner, .meetings, .library, .notes]
-    static let think: [SidebarItem] = [.decisions, .ask, .designCheck]
-    static let toolItems: [SidebarItem] = [.feedback, .wins, .tools, .dictation, .screenshots, .evidence]
+    static let main: [SidebarItem] = [.today, .inbox, .decisions, .meetings, .library, .ask]
+    static let work: [SidebarItem] = [.tasks, .planner, .notes]
+    static let toolItems: [SidebarItem] = [.tools, .dictation, .screenshots, .designCheck, .feedback, .wins, .evidence]
 }
 
 enum PendingAction: Equatable {
@@ -68,6 +70,9 @@ final class AppNav {
     /// Text to drop into the next screen's search box (from ⌘K or a project in the sidebar).
     var searchSeed: String?
     var showPalette = false
+    var openDecisionID: UUID?
+    var focusMeetingID: UUID?
+    var focusMeetingTime: Double?
 
     func go(_ item: SidebarItem, search: String? = nil, action: PendingAction? = nil) {
         searchSeed = search
@@ -118,6 +123,7 @@ struct RootView: View {
     private var detail: some View {
         switch nav.selection {
         case .today: TodayView(space: space)
+        case .inbox: InboxView(space: space)
         case .tasks: TasksView(space: space)
         case .library: LibraryView(space: space)
         case .notes: NotesView(space: space)
@@ -152,13 +158,20 @@ struct SidebarView: View {
     @Query private var feedback: [FeedbackEntry]
     @Query private var meetings: [Meeting]
     @Query private var shots: [ScreenshotItem]
+    @Query private var decisions: [Decision]
     @State private var recorder = MeetingRecorder.shared
+    @AppStorage("toolsCollapsed") private var toolsCollapsed = false
 
     private var openTasks: Int { tasks.filter { $0.spaceRaw == space.rawValue && !$0.isDone }.count }
     private var docCount: Int { docs.filter { $0.spaceRaw == space.rawValue }.count }
     private var noteCount: Int { notes.filter { $0.spaceRaw == space.rawValue }.count }
     private var openFeedback: Int { feedback.filter { $0.spaceRaw == space.rawValue && !$0.isAddressed }.count }
     private var processingMeetings: Int { meetings.filter { $0.spaceRaw == space.rawValue && ($0.status == "transcribing" || $0.status == "writing") }.count }
+    private var inboxUnread: Int {
+        let read = Inbox.read
+        return Inbox.items(decisions, space: space).filter { !read.contains($0.id) }.count
+    }
+    private var decisionCount: Int { decisions.filter { $0.spaceRaw == space.rawValue }.count }
     private var inboxShots: Int { shots.filter { $0.spaceRaw == space.rawValue && $0.status == "inbox" }.count }
 
     private var projectCounts: [String: Int] {
@@ -205,30 +218,42 @@ struct SidebarView: View {
 
                     VStack(spacing: 2) {
                         navRow(.today)
-                        navRow(.tasks, count: openTasks)
-                        navRow(.planner)
+                        navRow(.inbox, count: inboxUnread, alert: inboxUnread > 0)
+                        navRow(.decisions, count: decisionCount)
                         navRow(.meetings, count: processingMeetings, alert: false)
                         navRow(.library, count: docCount)
+                        navRow(.ask)
+                    }
+
+                    sectionTitle("Work")
+                    VStack(spacing: 2) {
+                        navRow(.tasks, count: openTasks)
+                        navRow(.planner)
                         navRow(.notes, count: noteCount)
                     }
 
-                    sectionTitle("Think")
-                    VStack(spacing: 2) {
-                        navRow(.decisions)
-                        navRow(.ask)
-                        navRow(.designCheck)
+                    Button { withAnimation(.easeOut(duration: 0.15)) { toolsCollapsed.toggle() } } label: {
+                        HStack(spacing: 6) {
+                            Text("Tools").font(.sCaption).foregroundStyle(Theme.muted)
+                            Image(systemName: toolsCollapsed ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
+                            Spacer()
+                        }
+                        .padding(.leading, 12).padding(.top, 22).padding(.bottom, 6)
+                        .contentShape(Rectangle())
                     }
-
-                    sectionTitle("Work tools")
-                    VStack(spacing: 2) {
-                        navRow(.feedback, count: openFeedback, alert: openFeedback > 0)
-                        navRow(.wins)
-                        navRow(.tools)
-                        navRow(.dictation)
-                        navRow(.screenshots, count: inboxShots, alert: inboxShots > 0)
-                        navRow(.evidence)
-                        navRow(.settings)
+                    .buttonStyle(.plain)
+                    if !toolsCollapsed {
+                        VStack(spacing: 2) {
+                            navRow(.tools)
+                            navRow(.dictation)
+                            navRow(.screenshots, count: inboxShots, alert: inboxShots > 0)
+                            navRow(.designCheck)
+                            navRow(.feedback, count: openFeedback, alert: openFeedback > 0)
+                            navRow(.wins)
+                            navRow(.evidence)
+                        }
                     }
+                    VStack(spacing: 2) { navRow(.settings) }.padding(.top, 10)
 
                     let counts = projectCounts
                     let names = counts.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
@@ -393,7 +418,7 @@ struct SidebarView: View {
 
     private var aiText: String {
         switch runtime.phase {
-        case .ready: return "Local AI ready · \(AISettings.model)"
+        case .ready: return "Local AI ready · \(AISettings.displayName(AISettings.model))"
         case .failed: return "AI setup paused"
         case .downloadingModel(let f, _): return "Downloading AI · \(Int(f * 100))%"
         case .downloadingRuntime(let f): return "Installing AI · \(Int(f * 100))%"

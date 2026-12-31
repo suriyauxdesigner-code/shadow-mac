@@ -46,6 +46,7 @@ struct Shortcut: Codable, Equatable, Hashable {
     static let rewriteDefault = Shortcut(keyCode: 15, modifiers: UInt32(optionKey) | UInt32(cmdKey))      // ⌥⌘R
     static let captureDefault = Shortcut(keyCode: 45, modifiers: UInt32(controlKey) | UInt32(optionKey))  // ⌃⌥N
     static let meetingDefault = Shortcut(keyCode: 46, modifiers: UInt32(controlKey) | UInt32(optionKey))  // ⌃⌥M
+    static let writingDefault = Shortcut(keyCode: 13, modifiers: UInt32(optionKey) | UInt32(cmdKey))      // ⌥⌘W
 
     static func load(_ key: String, default value: Shortcut) -> Shortcut? {
         guard let data = UserDefaults.standard.data(forKey: key) else { return value }
@@ -67,7 +68,7 @@ final class HotKeyCenter {
     static let shared = HotKeyCenter()
 
     enum Action: UInt32, CaseIterable {
-        case dictate = 1, rewrite, capture, meeting, cancel
+        case dictate = 1, rewrite, capture, meeting, cancel, writingBar
         var defaultsKey: String { "hotkey.\(rawValue)" }
     }
 
@@ -173,4 +174,48 @@ enum TextInserter {
     }
 
     static var frontAppName: String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "" }
+
+    private static func focusedElement() -> AXUIElement? {
+        let system = AXUIElementCreateSystemWide()
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success, let value else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    private static func selectedRange(_ el: AXUIElement) -> CFRange? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, &value) == .success, let value,
+              CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(value as! AXValue, .cfRange, &range) else { return nil }
+        return range
+    }
+
+    /// Selects the `count` characters just before the cursor (the text Shadow just typed).
+    static func selectBackward(_ count: Int) {
+        guard count > 0 else { return }
+        if let el = focusedElement(), let r = selectedRange(el), r.location >= count {
+            var range = CFRange(location: r.location - count, length: count)
+            if let v = AXValueCreate(.cfRange, &range),
+               AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, v) == .success {
+                return
+            }
+        }
+        // Fallback for apps without text accessibility (some browsers): Shift + Left arrow.
+        for _ in 0..<min(count, 4000) { postKey(123, flags: .maskShift) }
+    }
+
+    /// Where the cursor or selection is on screen (Cocoa coordinates), when the app tells us.
+    static func caretRect() -> NSRect? {
+        guard let el = focusedElement(), let r = selectedRange(el) else { return nil }
+        var range = CFRange(location: max(0, r.location), length: max(1, r.length))
+        guard let rv = AXValueCreate(.cfRange, &range) else { return nil }
+        var out: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(el, kAXBoundsForRangeParameterizedAttribute as CFString, rv, &out) == .success,
+              let out, CFGetTypeID(out) == AXValueGetTypeID() else { return nil }
+        var rect = CGRect.zero
+        guard AXValueGetValue(out as! AXValue, .cgRect, &rect), rect.width >= 0, rect.height > 0 else { return nil }
+        let screenHeight = NSScreen.screens.first?.frame.height ?? 0
+        return NSRect(x: rect.minX, y: screenHeight - rect.maxY, width: rect.width, height: rect.height)
+    }
 }

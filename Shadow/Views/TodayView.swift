@@ -58,6 +58,9 @@ struct TodayView: View {
 
                 if let error { ErrorBanner(message: error) { self.error = nil } }
 
+                SetupChecklist()
+                HomeDecisions(space: space)
+
                 HStack(alignment: .top, spacing: 20) {
                     VStack(spacing: 20) {
                         planCard

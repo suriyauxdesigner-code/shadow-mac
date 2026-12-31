@@ -117,6 +117,17 @@ final class OverlayCenter {
         }
     }
 
+    /// One-line text question ("Name this view").
+    func prompt(_ title: String, message: String, placeholder: String, initial: String = "", confirmTitle: String,
+                action: @escaping (String) -> Void) {
+        let id = UUID()
+        present(id: id, width: 440) {
+            PromptDialog(title: title, message: message, placeholder: placeholder, text: initial, confirmTitle: confirmTitle,
+                         onCancel: { [weak self] in self?.dismissModal(id) },
+                         onConfirm: { [weak self] value in self?.dismissModal(id); action(value) })
+        }
+    }
+
     func confirm(_ title: String, message: String, confirmTitle: String, destructive: Bool = false,
                  action: @escaping () -> Void) {
         let id = UUID()
@@ -396,6 +407,40 @@ struct ConfirmDialog: View {
             }
         }
         .padding(24)
+    }
+}
+
+struct PromptDialog: View {
+    var title: String
+    var message: String
+    var placeholder: String
+    @State var text: String
+    var confirmTitle: String
+    var onCancel: () -> Void
+    var onConfirm: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.sTitleM).foregroundStyle(Theme.ink)
+                Text(message).font(.sBodyS).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
+            }
+            TextField(placeholder, text: $text).textFieldStyle(.shadow)
+                .onSubmit { submit() }
+            HStack {
+                Spacer()
+                Button("Cancel", action: onCancel).buttonStyle(.shadowSecondary)
+                Button(confirmTitle) { submit() }
+                    .buttonStyle(.shadowPrimary)
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(24)
+    }
+
+    private func submit() {
+        let v = text.trimmingCharacters(in: .whitespaces)
+        if !v.isEmpty { onConfirm(v) }
     }
 }
 
