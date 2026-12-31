@@ -39,4 +39,31 @@ enum Grounding {
         }
         return nil
     }
+
+    /// Index of the transcript line (or run of up to 3 lines) that contains the quote.
+    static func locateLine(_ quote: String?, in normalizedLines: [String]) -> Int? {
+        guard let quote else { return nil }
+        let pieces = quote.replacingOccurrences(of: "\u{2026}", with: "...")
+            .components(separatedBy: "...")
+            .map(normalize)
+            .filter { $0.count >= 4 }
+        guard !pieces.isEmpty, pieces.joined(separator: " ").count >= 8 else { return nil }
+        for window in 1...3 {
+            for start in normalizedLines.indices {
+                let end = min(normalizedLines.count, start + window)
+                let joined = normalizedLines[start..<end].joined(separator: " ")
+                if pieces.allSatisfy({ joined.contains($0) }) { return start }
+            }
+        }
+        return nil
+    }
+
+    /// True if the quote appears in the text (punctuation and case ignored).
+    static func contains(_ quote: String?, in text: String) -> Bool {
+        guard let quote else { return false }
+        let pieces = quote.components(separatedBy: "...").map(normalize).filter { $0.count >= 3 }
+        guard !pieces.isEmpty else { return false }
+        let hay = normalize(text)
+        return pieces.allSatisfy { hay.contains($0) }
+    }
 }

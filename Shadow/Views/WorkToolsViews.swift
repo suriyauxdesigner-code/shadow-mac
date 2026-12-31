@@ -249,7 +249,7 @@ struct FeedbackRow: View {
                 }
                 if !hasTask { Button("Make a task", action: onMakeTask) }
                 Button("Copy") { copyToClipboard(entry.comment) }
-                Divider()
+                MenuDivider()
                 Button("Delete", role: .destructive, action: onDelete)
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(Theme.muted).frame(width: 24, height: 24)
@@ -409,7 +409,7 @@ struct AchievementsView: View {
         Card("Log an achievement") {
             HStack(spacing: 8) {
                 TextField("What happened? (e.g. Shipped the new Expenses module)", text: $title).textFieldStyle(.shadow)
-                DatePicker("", selection: $date, displayedComponents: .date).labelsHidden().frame(width: 120)
+                DatePicker("", selection: $date, displayedComponents: .date).frame(width: 150)
             }
             HStack(spacing: 8) {
                 TextField("Impact or numbers (e.g. –30% support tickets)", text: $metric).textFieldStyle(.shadow)
@@ -509,7 +509,7 @@ struct AchievementCard: View {
             Button(editing ? "Done" : "Edit") { editing.toggle() }.buttonStyle(.shadowGhostSmall)
             Menu {
                 Button("Copy") { copyToClipboard("\(item.title)\(item.metric.isEmpty ? "" : " (\(item.metric))")") }
-                Divider()
+                MenuDivider()
                 Button("Delete", role: .destructive, action: onDelete)
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(Theme.muted).frame(width: 24, height: 24)
@@ -554,6 +554,7 @@ struct WritingToolsView: View {
     @State private var element = "Button"
     @State private var tone = "Clear"
     @State private var maxChars = 0
+    @State private var showRules = false
     @State private var options: [String] = []
     @State private var history: [(input: String, output: String)] = []
     @State private var busy = false
@@ -599,15 +600,8 @@ struct WritingToolsView: View {
                     ChoicePills(options: tones, selection: $tone, title: { $0 }, tint: { _ in Theme.accentText })
                 }
                 FieldRow(label: "Max length", icon: "textformat.size") {
-                    Picker("", selection: $maxChars) {
-                        Text("Any").tag(0)
-                        Text("20 characters").tag(20)
-                        Text("40 characters").tag(40)
-                        Text("80 characters").tag(80)
-                        Text("140 characters").tag(140)
-                    }
-                    .labelsHidden()
-                    .frame(width: 160)
+                    Dropdown(selection: $maxChars, options: [0, 20, 40, 80, 140], width: 170, compact: true,
+                             title: { $0 == 0 ? "Any length" : "\($0) characters" })
                 }
                 TextField("Text to rewrite (e.g. “Error occurred while processing your transaction”)", text: $input, axis: .vertical)
                     .textFieldStyle(.shadow).lineLimit(2...6)
@@ -639,10 +633,17 @@ struct WritingToolsView: View {
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
                 }
-                DisclosureGroup("Your copywriting rules") {
-                    TextEditor(text: $rules).editorBox(minHeight: 110)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: showRules ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.muted)
+                        Text("Your copywriting rules").font(.sBodySStrong).foregroundStyle(Theme.ink)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(.snappy(duration: 0.2)) { showRules.toggle() } }
+                    if showRules {
+                        TextEditor(text: $rules).editorBox(minHeight: 110)
+                    }
                 }
-                .font(.sBodyS)
             }
             if !history.isEmpty {
                 Card("Recent rewrites", subtitle: "This session only") {

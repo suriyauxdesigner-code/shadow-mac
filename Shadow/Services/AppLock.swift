@@ -37,16 +37,19 @@ struct LockGate<Content: View>: View {
             content()
         } else {
             VStack(spacing: 16) {
-                Image(systemName: "lock.fill").font(.system(size: 42)).foregroundStyle(.secondary)
-                Text("Shadow is locked").font(.title2.weight(.semibold))
+                Text("shadow.").font(.sBrand).foregroundStyle(Theme.ink)
+                Image(systemName: "lock.fill").font(.system(size: 22)).foregroundStyle(Theme.gray)
+                    .frame(width: 64, height: 64).background(Circle().fill(Theme.soft))
+                Text("Shadow is locked").font(.sTitleL).foregroundStyle(Theme.ink)
                 if let message = lock.lastError {
-                    Text(message).font(.callout).foregroundStyle(.secondary)
+                    Text(message).font(.sBodyS).foregroundStyle(Theme.gray)
                 }
                 Button("Unlock with Touch ID") { lock.unlock() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.shadowPrimary)
                     .keyboardShortcut(.defaultAction)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.canvas)
             .onAppear { lock.unlock() }
         }
     }

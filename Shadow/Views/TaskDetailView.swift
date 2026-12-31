@@ -192,8 +192,8 @@ struct TaskDetailView: View {
                             .buttonStyle(.plain).foregroundStyle(Theme.muted).help("Clear due date")
                     }
                     HStack(spacing: 14) {
-                        Toggle("Set a time", isOn: $task.dueHasTime).toggleStyle(.checkbox).font(.sBodyS)
-                        Toggle("Remind me", isOn: $task.remind).toggleStyle(.checkbox).font(.sBodyS)
+                        ShadowCheckbox(isOn: $task.dueHasTime, label: "Set a time")
+                        ShadowCheckbox(isOn: $task.remind, label: "Remind me")
                     }
                     Text(task.remind ? (task.dueHasTime ? "You’ll get a Mac notification at the due time." : "You’ll get a Mac notification at 9:00 that day.") : "No reminder.")
                         .font(.sCaption).foregroundStyle(Theme.muted)

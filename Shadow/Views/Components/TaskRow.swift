@@ -81,9 +81,9 @@ struct TaskRow: View {
         .onTapGesture {
             if let onOpen { onOpen() } else { showDetail = true }
         }
-        .sheet(isPresented: $showDetail) {
+        .shadowSheet(isPresented: $showDetail, width: 520) {
             TaskDetailView(task: task, onClose: { showDetail = false })
-                .frame(width: 480, height: 680)
+                .frame(height: 720)
         }
     }
 }
@@ -115,7 +115,7 @@ struct StatusToggle: View {
         }
         .buttonStyle(.plain)
         .help(task.isDone ? "Mark as not done" : "Mark as done")
-        .contextMenu {
+        .shadowContextMenu {
             ForEach(TaskStatus.allCases) { s in
                 Button { TaskService.setStatus(task, s, context: context) } label: { Label(s.title, systemImage: s.icon) }
             }
@@ -160,7 +160,7 @@ struct TaskMenu<LabelView: View>: View {
                 Button("In a week") { setDue(7) }
                 if task.dueDate != nil { Button("Clear due date") { task.dueDate = nil; Reminders.cancel(task) } }
             }
-            Divider()
+            MenuDivider()
             if task.isPlanned(on: today) {
                 Button("Remove from today") { task.plannedFor = nil }
             } else {
@@ -168,7 +168,7 @@ struct TaskMenu<LabelView: View>: View {
             }
             Button("Move to tomorrow") { task.plannedFor = Calendar.current.date(byAdding: .day, value: 1, to: today) }
             Button("Duplicate") { TaskService.duplicate(task, context: context) }
-            Divider()
+            MenuDivider()
             Button("Delete", role: .destructive) { TaskService.delete(task, context: context) }
         } label: {
             label

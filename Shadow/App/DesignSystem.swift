@@ -103,10 +103,15 @@ extension View {
 // MARK: - Buttons (Figma "Button" Primary / Secondary / Ghost, MD and SM)
 
 struct ShadowButtonStyle: ButtonStyle {
-    enum Kind { case primary, secondary, ghost, accent }
+    enum Kind { case primary, secondary, ghost, accent, danger }
     var kind: Kind = .primary
     var small = false
     @Environment(\.isEnabled) private var isEnabled
+
+    init(kind: Kind = .primary, small: Bool = false) {
+        self.kind = kind
+        self.small = small
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -131,7 +136,7 @@ struct ShadowButtonStyle: ButtonStyle {
     private var foreground: Color {
         switch kind {
         case .primary: return Theme.bg
-        case .accent: return .white
+        case .accent, .danger: return .white
         case .secondary, .ghost: return Theme.ink
         }
     }
@@ -140,6 +145,7 @@ struct ShadowButtonStyle: ButtonStyle {
         switch kind {
         case .primary: return Theme.ink
         case .accent: return Theme.accentText
+        case .danger: return Theme.redText
         case .secondary: return Theme.card
         case .ghost: return .clear
         }

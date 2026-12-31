@@ -67,6 +67,7 @@ struct TodayView: View {
                     VStack(spacing: 20) {
                         suggestionsCard
                         logCard
+                        TodayExtras(space: space)
                     }
                     .frame(width: 340)
                 }
@@ -76,7 +77,7 @@ struct TodayView: View {
             .padding(28)
         }
         .navActions(.focusPlan, perform: { planFocused = true })
-        .sheet(item: $weeklySheet) { item in
+        .shadowSheet(item: $weeklySheet, width: 620) { item in
             TextResultSheet(title: "Weekly update draft", text: item.text)
         }
     }
@@ -397,7 +398,7 @@ struct TextSheetItem: Identifiable {
 struct TextResultSheet: View {
     var title: String
     var text: String
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeModal) private var dismiss
     @State private var edited = ""
 
     var body: some View {
@@ -405,17 +406,14 @@ struct TextResultSheet: View {
             Text(title).font(.sTitleL)
             Text("Built only from your own items. Edit before sharing.").font(.sCaption).foregroundStyle(Theme.gray)
             TextEditor(text: $edited)
-                .font(.sBody)
-                .frame(minWidth: 560, minHeight: 320)
-                .padding(6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
+                .editorBox(minHeight: 320)
             HStack {
                 Spacer()
-                Button("Copy") { copyToClipboard(edited) }
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Copy") { copyToClipboard(edited) }.buttonStyle(.shadowSecondary)
+                Button("Done") { dismiss() }.buttonStyle(.shadowPrimary).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
+        .padding(24)
         .onAppear { edited = text }
     }
 }

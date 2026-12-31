@@ -1,72 +1,190 @@
 import SwiftUI
 import SwiftData
 
+/// Settings live inside the main window, in Shadow's own layout (no macOS settings window).
 struct SettingsView: View {
-    var body: some View {
-        TabView {
-            AISettingsTab().tabItem { Label("AI", systemImage: "sparkles") }
-            PrivacySettingsTab().tabItem { Label("Privacy", systemImage: "lock") }
-            DataSettingsTab().tabItem { Label("Backup & data", systemImage: "externaldrive") }
-            UpdatesSettingsTab().tabItem { Label("Updates", systemImage: "arrow.down.circle") }
+    enum Section: String, CaseIterable, Identifiable {
+        case general, ai, speech, meetings, dictation, capture, figma, privacy, data, permissions, updates
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .general: return "General"
+            case .ai: return "Local AI"
+            case .speech: return "Speech"
+            case .meetings: return "Meetings"
+            case .dictation: return "Dictation"
+            case .capture: return "Quick capture"
+            case .figma: return "Figma helper"
+            case .privacy: return "Privacy & accuracy"
+            case .data: return "Backup & data"
+            case .permissions: return "Permissions"
+            case .updates: return "Updates"
+            }
         }
-        .frame(width: 620, height: 460)
+        var icon: String {
+            switch self {
+            case .general: return "gearshape"
+            case .ai: return "sparkles"
+            case .speech: return "waveform"
+            case .meetings: return "person.2.wave.2"
+            case .dictation: return "mic"
+            case .capture: return "bolt"
+            case .figma: return "paintbrush.pointed"
+            case .privacy: return "lock"
+            case .data: return "externaldrive"
+            case .permissions: return "checkmark.shield"
+            case .updates: return "arrow.down.circle"
+            }
+        }
+    }
+
+    @AppStorage("settingsSection") private var sectionRaw = Section.general.rawValue
+    private var section: Section { Section(rawValue: sectionRaw) ?? .general }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Settings").font(.sTitleL).padding(.horizontal, 12).padding(.bottom, 12)
+                ForEach(Section.allCases) { s in
+                    HoverRow(selected: s == section, height: 36) {
+                        HStack(spacing: 10) {
+                            Image(systemName: s.icon).font(.system(size: 13)).frame(width: 18)
+                            Text(s.title).font(s == section ? .sBodySStrong : .sBodyS)
+                            Spacer()
+                        }
+                        .foregroundStyle(s == section ? Theme.ink : Theme.gray)
+                    } action: { sectionRaw = s.rawValue }
+                }
+                Spacer()
+                Text("Shadow \(appVersion)").font(.sCaption).foregroundStyle(Theme.muted).padding(12)
+            }
+            .padding(14)
+            .frame(width: 240)
+            .background(Theme.bg)
+            Rectangle().fill(Theme.line).frame(width: 1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    PageHeader(title: section.title)
+                    switch section {
+                    case .general: GeneralSettings()
+                    case .ai: AISettingsSection()
+                    case .speech: SpeechSettings()
+                    case .meetings: MeetingSettings()
+                    case .dictation: DictationSettings()
+                    case .capture: CaptureSettings()
+                    case .figma: FigmaSettings()
+                    case .privacy: PrivacySettings()
+                    case .data: DataSettings()
+                    case .permissions: PermissionsSettings()
+                    case .updates: UpdatesSettings()
+                    }
+                }
+                .padding(32)
+                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+        }
     }
 }
 
-struct AISettingsTab: View {
+/// White settings group.
+struct SettingsGroup<Content: View>: View {
+    var title: String? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title { Text(title).font(.sCaptionStrong).foregroundStyle(Theme.muted).padding(.leading, 4) }
+            VStack(alignment: .leading, spacing: 0) { content }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        }
+    }
+}
+
+private struct GeneralSettings: View {
+    @AppStorage("currentSpace") private var spaceRaw = Space.work.rawValue
+    @State private var launch = LaunchAtLogin.isOn
+    @AppStorage("plannerStart") private var dayStart = 9
+    @AppStorage("plannerEnd") private var dayEnd = 18
+
+    var body: some View {
+        SettingsGroup {
+            SettingRow(title: "Current space", detail: "Work, Personal and Study never mix. Work summaries never include the others.") {
+                PillTabs(options: Space.allCases, selection: Binding(get: { Space(rawValue: spaceRaw) ?? .work }, set: { spaceRaw = $0.rawValue }), title: { $0.title })
+            }
+            Hairline()
+            SettingSwitchRow(title: "Open Shadow when you log in", detail: "Needed for call detection and shortcuts to work all day.", isOn: $launch)
+                .onChange(of: launch) { LaunchAtLogin.set(launch) }
+            Hairline()
+            SettingRow(title: "Working hours", detail: "Used by the Planner and Auto-plan.") {
+                HStack(spacing: 8) {
+                    Dropdown(selection: $dayStart, options: Array(5...12), width: 100, compact: true, title: { hourName($0) })
+                    Text("to").font(.sCaption).foregroundStyle(Theme.muted)
+                    Dropdown(selection: $dayEnd, options: Array(14...23), width: 100, compact: true, title: { hourName($0) })
+                }
+            }
+        }
+    }
+
+    private func hourName(_ h: Int) -> String {
+        let d = Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: Date()) ?? Date()
+        return d.formatted(date: .omitted, time: .shortened)
+    }
+}
+
+private struct AISettingsSection: View {
     @AppStorage("ollamaURL") private var url = AISettings.defaultURL
     @AppStorage("ollamaModel") private var model = AISettings.defaultModel
     @AppStorage("autoAnalyze") private var autoAnalyze = true
     @State private var installed: [String] = []
     @State private var status: String?
     @State private var ok = false
+    @State private var indexer = Indexer.shared
+    @Environment(\.modelContext) private var context
 
     var body: some View {
-        Form {
-            Section("Local AI") {
-                TextField("Address", text: $url)
-                HStack {
-                    TextField("Model", text: $model)
-                    if !installed.isEmpty {
-                        Menu("Installed") {
-                            ForEach(installed, id: \.self) { name in Button(name) { model = name } }
-                        }
-                        .fixedSize()
-                    }
-                }
-                HStack {
-                    Button("Test connection") { Task { await test() } }
-                    if let status {
-                        Label(status, systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .foregroundStyle(ok ? Theme.accent : Theme.danger)
-                            .font(.sBodyS)
-                    }
-                }
-                Toggle("Analyse new documents automatically", isOn: $autoAnalyze)
-            }
-            Section("Setup") {
-                LabeledContent("Shadow version", value: appVersion)
+        SettingsGroup {
+            VStack(alignment: .leading, spacing: 10) {
                 AISetupStatusRow()
-                Text("Shadow sets up the AI by itself: it uses Ollama if it's already on this Mac, otherwise it downloads Ollama's official Mac build, then downloads \(AISettings.defaultModel) once. After that it works offline and nothing you add is sent online.")
-                    .font(.sBodyS)
-                    .foregroundStyle(Theme.gray)
+                Text("Shadow runs Ollama on this Mac (it installs it by itself if needed) with \(AISettings.defaultModel). Nothing you add is sent online.")
+                    .font(.sCaption).foregroundStyle(Theme.gray)
+            }
+            .padding(.vertical, 14)
+            Hairline()
+            SettingRow(title: "Model", detail: status) {
+                if installed.isEmpty {
+                    TextField("Model", text: $model).textFieldStyle(.shadow).frame(width: 200)
+                } else {
+                    Dropdown(selection: $model, options: Array(Set(installed + [model])).sorted(), width: 220, title: { $0 })
+                }
+            }
+            Hairline()
+            SettingRow(title: "Address", detail: "Only local addresses keep everything on this Mac.") {
+                TextField("Address", text: $url).textFieldStyle(.shadow).frame(width: 220)
+            }
+            Hairline()
+            SettingSwitchRow(title: "Analyse new documents automatically", isOn: $autoAnalyze)
+            Hairline()
+            SettingRow(title: "Search index (Ask)", detail: indexer.statusText) {
+                Button("Rebuild") { Task { await indexer.refresh(context: context) } }.buttonStyle(.shadowSecondarySmall)
+            }
+            Hairline()
+            SettingRow(title: "Connection") {
+                Button("Test") { Task { await test() } }.buttonStyle(.shadowSecondarySmall)
             }
         }
-        .formStyle(.grouped)
         .task { await test() }
     }
 
     private func test() async {
         do {
             let models = try await OllamaClient(baseURL: URL(string: url) ?? AISettings.baseURL, model: model).installedModels()
-            installed = models
-            if models.contains(where: { $0 == model || $0.hasPrefix(model + ":") || model.hasPrefix($0) }) {
-                ok = true
-                status = "Connected · \(model) is ready"
-            } else {
-                ok = false
-                status = models.isEmpty ? "Ollama is running but has no models yet" : "Connected, but \(model) isn’t installed"
-            }
+            installed = models.filter { !$0.contains("embed") }
+            ok = models.contains { $0 == model || $0.hasPrefix(model + ":") || model.hasPrefix($0) }
+            status = ok ? "Connected · \(model) is ready" : (models.isEmpty ? "Running, no models yet" : "\(model) isn’t installed")
         } catch {
             ok = false
             status = "The AI engine isn’t running yet"
@@ -74,69 +192,215 @@ struct AISettingsTab: View {
     }
 }
 
-struct PrivacySettingsTab: View {
+private struct SpeechSettings: View {
+    @AppStorage("whisperModel") private var modelID = SpeechEngine.models[0].id
+    @AppStorage("speechLanguage") private var language = "en"
+    @AppStorage("keepMeetingAudio") private var keepAudio = true
+    @State private var speech = SpeechEngine.shared
+
+    private let languages: [(String, String)] = [("en", "English"), ("auto", "Detect automatically"), ("ta", "Tamil"), ("hi", "Hindi")]
+
+    var body: some View {
+        SettingsGroup {
+            SettingRow(title: "Status", detail: speech.statusText) {
+                if speech.isReady {
+                    Button("Unload") { speech.unload() }.buttonStyle(.shadowSecondarySmall)
+                } else {
+                    Button("Download & load") { Task { await speech.prepare() } }.buttonStyle(.shadowPrimarySmall)
+                }
+            }
+            Hairline()
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Model").font(.sBodyStrong)
+                ForEach(SpeechEngine.models) { m in
+                    let on = m.id == modelID
+                    HStack(spacing: 12) {
+                        Circle().stroke(on ? Theme.ink : Theme.line2, lineWidth: on ? 5 : 1.5).frame(width: 16, height: 16)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(m.title).font(.sBodySStrong)
+                            Text(m.detail).font(.sCaption).foregroundStyle(Theme.gray)
+                        }
+                        Spacer()
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(on ? Theme.soft : .clear))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        modelID = m.id
+                        speech.unload()
+                    }
+                }
+            }
+            .padding(.vertical, 14)
+            Hairline()
+            SettingRow(title: "Language", detail: "English is most accurate for mixed Indian English.") {
+                Dropdown(selection: Binding(get: { languages.first { $0.0 == language }?.1 ?? "English" },
+                                            set: { name in language = languages.first { $0.1 == name }?.0 ?? "en" }),
+                         options: languages.map(\.1), width: 200, title: { $0 })
+            }
+            Hairline()
+            SettingSwitchRow(title: "Keep meeting audio", detail: "Lets you replay any moment. Turn off to delete audio after notes are written.", isOn: $keepAudio)
+        }
+    }
+}
+
+private struct MeetingSettings: View {
+    @AppStorage("meetingDetect") private var detect = true
+    @AppStorage("meetingAutoStart") private var autoStart = false
+    @AppStorage("meetingAutoStop") private var autoStop = true
+    @AppStorage("meetingAnyApp") private var anyApp = false
+    @AppStorage("meetingRecordScreen") private var recordScreen = false
+    @AppStorage("meetingSlides") private var slides = true
+    @AppStorage("meetingPill") private var pill = true
+
+    var body: some View {
+        SettingsGroup(title: "Detection") {
+            SettingSwitchRow(title: "Notice calls", detail: "When Zoom, Meet, Teams, Slack or FaceTime use your mic, Shadow asks if you want notes. No bot joins.", isOn: $detect)
+            Hairline()
+            SettingSwitchRow(title: "Start without asking", detail: "Off = Shadow asks first (recommended).", isOn: $autoStart)
+            Hairline()
+            SettingSwitchRow(title: "Stop when the call ends", detail: "Stops 20 seconds after no other app uses the mic.", isOn: $autoStop)
+            Hairline()
+            SettingSwitchRow(title: "Any app using the mic", detail: "Also ask for apps that aren’t known call apps.", isOn: $anyApp)
+        }
+        SettingsGroup(title: "Recording") {
+            SettingSwitchRow(title: "Save slides", detail: "Keeps a still each time the shared screen changes, with its text.", isOn: $slides)
+            Hairline()
+            SettingSwitchRow(title: "Record the call window", detail: "Saves a video of the meeting app’s window (uses more disk).", isOn: $recordScreen)
+            Hairline()
+            SettingSwitchRow(title: "Show the recording pill", detail: "A small timer with a stop button at the top of the screen.", isOn: $pill)
+            Hairline()
+            SettingRow(title: "Start or stop from anywhere") {
+                ShortcutRecorder(action: .meeting, fallback: .meetingDefault)
+            }
+        }
+    }
+}
+
+private struct DictationSettings: View {
+    @AppStorage("dictationEnabled") private var enabled = true
+    @AppStorage("dictationHold") private var hold = false
+
+    var body: some View {
+        SettingsGroup {
+            SettingSwitchRow(title: "Dictation anywhere", isOn: $enabled)
+                .onChange(of: enabled) { DictationController.shared.registerShortcuts() }
+            Hairline()
+            SettingRow(title: "Dictate") { ShortcutRecorder(action: .dictate, fallback: .dictateDefault) }
+            Hairline()
+            SettingRow(title: "Rewrite selection") { ShortcutRecorder(action: .rewrite, fallback: .rewriteDefault) }
+            Hairline()
+            SettingRow(title: "Key behaviour") {
+                PillTabs(options: [false, true], selection: $hold, title: { $0 ? "Hold to talk" : "Press to toggle" })
+            }
+            Hairline()
+            SettingRow(title: "Style, word list and history") {
+                Button("Open Dictation") { AppNav.shared.go(.dictation) }.buttonStyle(.shadowSecondarySmall)
+            }
+        }
+    }
+}
+
+private struct CaptureSettings: View {
+    @AppStorage("screenshotInbox") private var screenshots = false
+
+    var body: some View {
+        SettingsGroup {
+            SettingRow(title: "Quick capture", detail: "Add a task, note or feedback from any app.") {
+                ShortcutRecorder(action: .capture, fallback: .captureDefault)
+            }
+            Hairline()
+            SettingSwitchRow(title: "Screenshot inbox", detail: "Collect new screenshots with their text, ready to file.", isOn: $screenshots)
+        }
+    }
+}
+
+private struct FigmaSettings: View {
+    @AppStorage("figmaHelper") private var enabled = false
+    @AppStorage("figmaWorkKeywords") private var work = ""
+    @AppStorage("figmaIgnoreKeywords") private var ignore = ""
+    @State private var helper = FigmaHelper.shared
+
+    var body: some View {
+        SettingsGroup {
+            SettingSwitchRow(title: "Track time in Figma files", detail: "Reads only the open file’s name (needs Accessibility). Suggestions only — nothing is logged until you add it.", isOn: $enabled)
+            Hairline()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Work files contain").font(.sBodyStrong)
+                TextField("e.g. Lune, Pulse, Mountain", text: $work).textFieldStyle(.shadow)
+                Text("Comma separated. Matching files count as Work; others as Personal. Leave empty to treat all as Work.").font(.sCaption).foregroundStyle(Theme.gray)
+            }
+            .padding(.vertical, 14)
+            Hairline()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Never track files containing").font(.sBodyStrong)
+                TextField("e.g. Personal, Draft", text: $ignore).textFieldStyle(.shadow)
+            }
+            .padding(.vertical, 14)
+            if let f = helper.currentFile {
+                Hairline()
+                SettingRow(title: "Now open", detail: f) { Pill(text: "Tracking", color: Theme.accentText) }
+            }
+        }
+    }
+}
+
+private struct PrivacySettings: View {
     @AppStorage("touchIDLock") private var touchIDLock = false
     @AppStorage("showUnverified") private var showUnverified = true
 
     var body: some View {
-        Form {
-            Section("Lock") {
-                Toggle("Require Touch ID to open Shadow", isOn: $touchIDLock)
-                Text("Takes effect next time Shadow opens.").font(.sCaption).foregroundStyle(Theme.gray)
-            }
-            Section("Accuracy") {
-                Toggle("Show unverified AI items (marked with a warning)", isOn: $showUnverified)
-                Text("Unverified means the quote behind an item couldn’t be found word for word in the source. Turn this off to only ever see verified items.")
-                    .font(.sCaption).foregroundStyle(Theme.gray)
-            }
-            Section("Where your data lives") {
-                Text(FileStore.appSupport.path).font(.sMono).textSelection(.enabled)
-                Button("Show in Finder") { FileStore.revealInFinder(FileStore.appSupport) }
-                Text("Your documents, notes and tasks never leave this Mac. The only downloads are the one-time AI engine and model setup; after that the AI runs at 127.0.0.1.")
-                    .font(.sCaption).foregroundStyle(Theme.gray)
+        SettingsGroup {
+            SettingSwitchRow(title: "Require Touch ID to open Shadow", detail: "Takes effect next time Shadow opens.", isOn: $touchIDLock)
+            Hairline()
+            SettingSwitchRow(title: "Show unverified AI items", detail: "Unverified = the quote couldn’t be found word for word in the source. Turn off to only see verified items.", isOn: $showUnverified)
+            Hairline()
+            SettingRow(title: "Where your data lives", detail: FileStore.appSupport.path) {
+                Button("Show in Finder") { FileStore.revealInFinder(FileStore.appSupport) }.buttonStyle(.shadowSecondarySmall)
             }
         }
-        .formStyle(.grouped)
+        Text("No accounts are connected. Your documents, notes, meetings and tasks never leave this Mac. The only downloads are the one-time AI, speech and search models.")
+            .font(.sCaption).foregroundStyle(Theme.gray)
     }
 }
 
-struct DataSettingsTab: View {
+private struct DataSettings: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.overlay) private var overlay
     @State private var exportWork = false
     @State private var exportPersonal = true
     @State private var exportStudy = true
     @State private var message: String?
-    @State private var confirmErase = false
 
     var body: some View {
-        Form {
-            Section("Export (backup or move to a new Mac)") {
-                Toggle("Work", isOn: $exportWork)
-                Toggle("Personal", isOn: $exportPersonal)
-                Toggle("Study", isOn: $exportStudy)
-                Button("Export to a folder…") { export() }
+        SettingsGroup(title: "Export (backup or move to a new Mac)") {
+            HStack(spacing: 18) {
+                ShadowCheckbox(isOn: $exportWork, label: "Work")
+                ShadowCheckbox(isOn: $exportPersonal, label: "Personal")
+                ShadowCheckbox(isOn: $exportStudy, label: "Study")
+                Spacer()
+                Button("Export to a folder…") { export() }.buttonStyle(.shadowPrimarySmall)
                     .disabled(!(exportWork || exportPersonal || exportStudy))
-                Text("Creates a folder with your data and original files. Save it to an external drive or your personal cloud. Work is off by default: office material usually belongs to your company.")
-                    .font(.sCaption).foregroundStyle(Theme.gray)
             }
-            Section("Restore") {
-                Button("Restore from an export folder…") { restore() }
-                Text("Adds the exported items into Shadow. Nothing existing is deleted.").font(.sCaption).foregroundStyle(Theme.gray)
-            }
-            Section("Leaving a job") {
-                Button("Erase Work space…", role: .destructive) { confirmErase = true }
-                Text("Permanently deletes every Work note, task, document and log entry from this Mac.").font(.sCaption).foregroundStyle(Theme.gray)
-            }
-            if let message {
-                Text(message).font(.sBodyS)
+            .padding(.vertical, 14)
+            Text("Work is off by default: office material usually belongs to your company.").font(.sCaption).foregroundStyle(Theme.gray).padding(.bottom, 12)
+        }
+        SettingsGroup(title: "Restore") {
+            SettingRow(title: "Restore from an export folder", detail: "Adds exported items. Nothing existing is deleted.") {
+                Button("Choose folder…") { restore() }.buttonStyle(.shadowSecondarySmall)
             }
         }
-        .formStyle(.grouped)
-        .confirmationDialog("Erase everything in the Work space?", isPresented: $confirmErase) {
-            Button("Erase Work space permanently", role: .destructive) { erase() }
-        } message: {
-            Text("This deletes all Work notes, tasks, documents (including original files) and log entries. It can’t be undone. Export first if you need anything.")
+        SettingsGroup(title: "Leaving a job") {
+            SettingRow(title: "Erase Work space", detail: "Permanently deletes every Work note, task, document and log entry from this Mac.") {
+                Button("Erase…") {
+                    overlay?.confirm("Erase everything in the Work space?",
+                                     message: "This deletes all Work notes, tasks, documents (including original files) and log entries. It can’t be undone. Export first if you need anything.",
+                                     confirmTitle: "Erase permanently", destructive: true) { erase() }
+                }
+                .buttonStyle(ShadowButtonStyle(kind: .danger, small: true))
+            }
         }
+        if let message { Text(message).font(.sBodyS).foregroundStyle(Theme.ink) }
     }
 
     private func export() {
@@ -167,6 +431,21 @@ struct DataSettingsTab: View {
     private func erase() {
         do {
             try Backup.erase(space: .work, context: context)
+            for m in (try? context.fetch(FetchDescriptor<Meeting>())) ?? [] where m.spaceRaw == Space.work.rawValue {
+                try? FileManager.default.removeItem(at: m.folder)
+                context.delete(m)
+            }
+            for d in (try? context.fetch(FetchDescriptor<Decision>())) ?? [] where d.spaceRaw == Space.work.rawValue { context.delete(d) }
+            for c in (try? context.fetch(FetchDescriptor<IndexChunk>())) ?? [] where c.spaceRaw == Space.work.rawValue { context.delete(c) }
+            for a in (try? context.fetch(FetchDescriptor<AskEntry>())) ?? [] where a.spaceRaw == Space.work.rawValue { context.delete(a) }
+            for b in (try? context.fetch(FetchDescriptor<PlanBlock>())) ?? [] where b.spaceRaw == Space.work.rawValue { context.delete(b) }
+            for s in (try? context.fetch(FetchDescriptor<WorkSession>())) ?? [] where s.spaceRaw == Space.work.rawValue { context.delete(s) }
+            for s in (try? context.fetch(FetchDescriptor<ScreenshotItem>())) ?? [] where s.spaceRaw == Space.work.rawValue {
+                try? FileManager.default.removeItem(at: s.fileURL)
+                context.delete(s)
+            }
+            for c in (try? context.fetch(FetchDescriptor<DesignCheck>())) ?? [] where c.spaceRaw == Space.work.rawValue { context.delete(c) }
+            try? context.save()
             message = "The Work space has been erased."
         } catch {
             message = "Erase failed: \(error.localizedDescription)"
@@ -174,44 +453,77 @@ struct DataSettingsTab: View {
     }
 }
 
+struct PermissionsSettings: View {
+    @State private var granted: [Permissions.Kind: Bool] = [:]
 
-struct UpdatesSettingsTab: View {
+    var body: some View {
+        SettingsGroup {
+            ForEach(Array(Permissions.Kind.allCases.enumerated()), id: \.element) { index, kind in
+                if index > 0 { Hairline() }
+                HStack(spacing: 14) {
+                    Image(systemName: kind.icon).font(.system(size: 14)).foregroundStyle(Theme.ink)
+                        .frame(width: 36, height: 36).background(Circle().fill(Theme.soft))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(kind.title).font(.sBodyStrong)
+                        Text(kind.why).font(.sCaption).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 12)
+                    if granted[kind] == true {
+                        Pill(text: "Allowed", color: Theme.accentText)
+                    } else {
+                        Button("Allow") { Task { await Permissions.request(kind); await refresh() } }.buttonStyle(.shadowPrimarySmall)
+                    }
+                }
+                .padding(.vertical, 12)
+            }
+        }
+        Text("After allowing Screen Recording or Accessibility in System Settings, macOS may ask you to reopen Shadow. Each new version of Shadow may need to be allowed again, because it isn’t signed with an Apple developer certificate.")
+            .font(.sCaption).foregroundStyle(Theme.gray)
+            .task { await refresh() }
+            .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in Task { await refresh() } }
+    }
+
+    private func refresh() async {
+        var map: [Permissions.Kind: Bool] = [:]
+        for k in Permissions.Kind.allCases { map[k] = await Permissions.isGranted(k) }
+        granted = map
+    }
+}
+
+private struct UpdatesSettings: View {
     @State private var updater = Updater.shared
 
     var body: some View {
-        Form {
-            Section("Shadow") {
-                LabeledContent("Installed version", value: appVersion)
-                if let checked = updater.lastChecked {
-                    LabeledContent("Last checked", value: checked.formatted(date: .abbreviated, time: .shortened))
-                }
+        SettingsGroup {
+            SettingRow(title: "Installed version", detail: updater.lastChecked.map { "Last checked \($0.formatted(date: .abbreviated, time: .shortened))" }) {
+                Text(appVersion).font(.sBodyStrong)
             }
-            Section("Updates") {
+            Hairline()
+            VStack(alignment: .leading, spacing: 10) {
                 switch updater.phase {
                 case .idle:
-                    Button("Check for updates") { Task { await updater.check() } }
+                    Button("Check for updates") { Task { await updater.check() } }.buttonStyle(.shadowSecondarySmall)
                 case .checking:
-                    HStack { ProgressView().controlSize(.small); Text("Checking GitHub…") }
+                    HStack(spacing: 8) { Spinner(size: 13); Text("Checking GitHub…").font(.sBodyS) }
                 case .upToDate:
-                    Label("You’re on the latest version.", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accentText)
-                    Button("Check again") { Task { await updater.check() } }
+                    Label("You’re on the latest version.", systemImage: "checkmark.circle.fill").font(.sBodyS).foregroundStyle(Theme.accentText)
+                    Button("Check again") { Task { await updater.check() } }.buttonStyle(.shadowSecondarySmall)
                 case .available(let version, let notes):
-                    Label("Version \(version) is available.", systemImage: "arrow.down.circle.fill").foregroundStyle(Theme.accentText)
-                    if !notes.isEmpty { Text(notes).font(.callout).foregroundStyle(Theme.gray) }
-                    Button("Install and reopen") { Task { await updater.installUpdate() } }
-                        .keyboardShortcut(.defaultAction)
+                    Label("Version \(version) is available.", systemImage: "arrow.down.circle.fill").font(.sBodyS).foregroundStyle(Theme.accentText)
+                    if !notes.isEmpty { Text(notes).font(.sCaption).foregroundStyle(Theme.gray) }
+                    Button("Install and reopen") { Task { await updater.installUpdate() } }.buttonStyle(.shadowPrimarySmall)
                 case .downloading(let f):
                     ProgressView(value: f) { Text("Downloading… \(Int(f * 100))%") }
                 case .installing:
-                    HStack { ProgressView().controlSize(.small); Text("Installing. Shadow will reopen by itself.") }
+                    HStack(spacing: 8) { Spinner(size: 13); Text("Installing. Shadow will reopen by itself.").font(.sBodyS) }
                 case .failed(let message):
-                    Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.redText)
-                    Button("Try again") { Task { await updater.check() } }
+                    Label(message, systemImage: "exclamationmark.triangle.fill").font(.sBodyS).foregroundStyle(Theme.redText)
+                    Button("Try again") { Task { await updater.check() } }.buttonStyle(.shadowSecondarySmall)
                 }
-                Text("Shadow checks for a new version when it opens. Updates replace only the app; your notes, tasks and documents stay where they are.")
-                    .font(.callout).foregroundStyle(Theme.gray)
             }
+            .padding(.vertical, 14)
         }
-        .formStyle(.grouped)
+        Text("Updates replace only the app; your notes, tasks, meetings and documents stay where they are.")
+            .font(.sCaption).foregroundStyle(Theme.gray)
     }
 }

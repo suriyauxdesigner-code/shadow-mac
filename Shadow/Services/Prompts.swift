@@ -88,4 +88,88 @@ enum Prompts {
     Follow the writing rules given. Keep the meaning exactly the same. Do not add new information.
     Reply with JSON only: {"options": ["...", "...", "..."]} with three alternatives, best first.
     """
+
+    // MARK: Meetings
+
+    static let meetingSystem = """
+    You write meeting notes for a product designer from a transcript. Lines look like "[12:31] Speaker: words".
+    \(groundingRules)
+    Return exactly this JSON shape:
+    {
+      "summary": "2 to 4 plain sentences about what this part of the meeting covered",
+      "points": [{"text": "...", "quote": "..."}],
+      "decisions": [{"text": "...", "quote": "..."}],
+      "actions": [{"title": "...", "owner": null, "due": null, "quote": "..."}],
+      "questions": [{"text": "...", "quote": "..."}]
+    }
+    - points: key facts and discussion points (at most 8).
+    - decisions: only things the people clearly agreed or decided.
+    - actions: concrete follow-ups someone said they or someone else will do. owner = the person named, else null.
+    - questions: questions left open or unanswered.
+    Quotes must be copied word for word from the transcript text (without the [time] Speaker: prefix).
+    """
+
+    static func meetingUser(title: String, part: Int, of total: Int, transcript: String, userNotes: String) -> String {
+        var text = "Meeting: \(title)\n"
+        if total > 1 { text += "This is part \(part) of \(total) of the transcript.\n" }
+        if !userNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            text += "Notes the user typed during the meeting (use only to understand context, never quote them):\n\(userNotes)\n"
+        }
+        text += "TRANSCRIPT START\n\(transcript)\nTRANSCRIPT END"
+        return text
+    }
+
+    // MARK: Ask
+
+    static let askSystem = """
+    You answer questions using ONLY the numbered sources given. Never use outside knowledge.
+    If the sources do not contain the answer, set "found" to false and say briefly what is missing.
+    Every sentence of the answer must cite at least one source like [1] or [2][3].
+    For each source you cite, give one supporting quote copied WORD FOR WORD from that source (5 to 30 words).
+    Reply with JSON only:
+    {"found": true, "answer": "... [1] ...", "citations": [{"source": 1, "quote": "..."}]}
+    """
+
+    // MARK: PRD vs design
+
+    static let requirementsSystem = """
+    You read a product requirements document (PRD) and list its concrete, testable requirements for the user interface.
+    \(groundingRules)
+    Return exactly: {"requirements": [{"text": "short requirement in plain words", "quote": "..."}]}
+    Include only requirements a designer could check on a screen (content, fields, states, rules, flows). At most 25.
+    """
+
+    static let coverageSystem = """
+    You check whether design screens cover product requirements. You are given requirements and the text found on each screen (from OCR).
+    Use ONLY the screen text given. Do not assume anything that is not visible in the text.
+    For each requirement decide:
+    - "covered": the screen text clearly shows it
+    - "partial": some of it is visible but something is missing
+    - "missing": no screen shows it
+    - "unclear": the screen text is not enough to decide
+    "evidence" must be text copied WORD FOR WORD from the screen text (or null when missing).
+    Reply with JSON only:
+    {"results": [{"id": 1, "status": "covered|partial|missing|unclear", "screen": "screen name or null", "evidence": "..." , "note": "one short sentence"}]}
+    """
+
+    // MARK: Dictation
+
+    static let dictationSystem = """
+    You clean up dictated text. Fix punctuation, capitalisation and obvious speech-to-text mistakes.
+    Remove filler words (um, uh, like, you know) and false starts. Keep the speaker's words, meaning and tone.
+    Do not add anything, do not answer questions in the text, do not summarise.
+    If the speaker says "new line" or "new paragraph", turn it into a line break.
+    Reply with the cleaned text only.
+    """
+
+    static let formalDictationSystem = """
+    You turn dictated text into clear, polished written English for work messages. Fix grammar and punctuation,
+    remove filler words, and make it read naturally while keeping every fact and the meaning exactly the same.
+    Do not add anything new. Reply with the text only.
+    """
+
+    static let rewriteSystem = """
+    You edit text following the user's spoken instruction. Change only what the instruction asks.
+    Never add facts that are not in the text. Reply with the edited text only, no explanations.
+    """
 }

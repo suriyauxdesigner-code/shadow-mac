@@ -273,7 +273,7 @@ struct FilterMenu<T: Hashable>: View {
     var body: some View {
         Menu {
             Button("All") { selection = nil }
-            Divider()
+            MenuDivider()
             ForEach(options, id: \.self) { o in
                 Button { selection = o } label: {
                     if o == selection { Label(label(o), systemImage: "checkmark") } else { Text(label(o)) }

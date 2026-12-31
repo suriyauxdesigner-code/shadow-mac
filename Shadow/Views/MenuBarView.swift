@@ -27,18 +27,11 @@ struct MenuBarView: View {
             HStack {
                 Text("Shadow").font(.sTitleM)
                 Spacer()
-                Picker("", selection: $spaceRaw) {
-                    ForEach(Space.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-                .labelsHidden()
-                .fixedSize()
+                PillTabs(options: Space.allCases.map(\.rawValue), selection: $spaceRaw,
+                         title: { Space(rawValue: $0)?.title ?? $0 })
             }
 
-            Picker("", selection: $kind) {
-                ForEach(Kind.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PillTabs(options: Kind.allCases, selection: $kind, title: { $0.rawValue })
 
             TextField(placeholder, text: $text)
                 .textFieldStyle(.shadow)

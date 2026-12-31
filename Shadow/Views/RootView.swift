@@ -2,24 +2,29 @@ import SwiftUI
 import SwiftData
 
 enum SidebarItem: String, Hashable, CaseIterable {
-    case today, tasks, library, notes, feedback, wins, tools, evidence
-    case meetings, decisions, ask, planner, dictation
+    case today, tasks, planner, meetings, library, notes
+    case decisions, ask, designCheck
+    case feedback, wins, tools, dictation, screenshots, evidence
+    case settings
 
     var title: String {
         switch self {
         case .today: return "Home"
         case .tasks: return "Tasks"
+        case .planner: return "Planner"
+        case .meetings: return "Meetings"
         case .library: return "Library"
         case .notes: return "Notes"
+        case .decisions: return "Decisions"
+        case .ask: return "Ask"
+        case .designCheck: return "PRD vs design"
         case .feedback: return "Feedback tracker"
         case .wins: return "Achievements"
         case .tools: return "Writing tools"
-        case .evidence: return "Evidence log"
-        case .meetings: return "Meetings"
-        case .decisions: return "Decisions"
-        case .ask: return "Ask"
-        case .planner: return "Planner"
         case .dictation: return "Dictation"
+        case .screenshots: return "Screenshot inbox"
+        case .evidence: return "Evidence log"
+        case .settings: return "Settings"
         }
     }
 
@@ -27,37 +32,30 @@ enum SidebarItem: String, Hashable, CaseIterable {
         switch self {
         case .today: return "house"
         case .tasks: return "checklist"
+        case .planner: return "calendar"
+        case .meetings: return "waveform"
         case .library: return "books.vertical"
         case .notes: return "note.text"
+        case .decisions: return "signpost.right.and.left"
+        case .ask: return "sparkle.magnifyingglass"
+        case .designCheck: return "rectangle.on.rectangle.angled"
         case .feedback: return "bubble.left.and.text.bubble.right"
         case .wins: return "trophy"
         case .tools: return "wand.and.stars"
-        case .evidence: return "checkmark.shield"
-        case .meetings: return "waveform"
-        case .decisions: return "signpost.right.and.left"
-        case .ask: return "sparkle.magnifyingglass"
-        case .planner: return "calendar"
         case .dictation: return "mic"
+        case .screenshots: return "camera.viewfinder"
+        case .evidence: return "checkmark.shield"
+        case .settings: return "gearshape"
         }
     }
 
-    /// Which build phase brings this section.
-    var comingIn: String? {
-        switch self {
-        case .meetings: return "Phase 2"
-        case .decisions, .ask: return "Phase 3"
-        case .dictation: return "Phase 4"
-        case .planner: return "Phase 5"
-        default: return nil
-        }
-    }
-
-    static let main: [SidebarItem] = [.today, .tasks, .library, .notes, .feedback, .wins, .tools, .evidence]
-    static let later: [SidebarItem] = [.meetings, .decisions, .ask, .dictation, .planner]
+    static let main: [SidebarItem] = [.today, .tasks, .planner, .meetings, .library, .notes]
+    static let think: [SidebarItem] = [.decisions, .ask, .designCheck]
+    static let tools: [SidebarItem] = [.feedback, .wins, .tools, .dictation, .screenshots, .evidence]
 }
 
 enum PendingAction: Equatable {
-    case newNote, importDocument, focusPlan
+    case newNote, importDocument, focusPlan, newDecision
 }
 
 /// App-wide navigation state (sidebar selection, ⌘K palette, "New" menu actions).
@@ -110,9 +108,10 @@ struct RootView: View {
         .background(Theme.bg)
         .ignoresSafeArea(.container, edges: .top)
         .buttonStyle(.shadowSecondarySmall)
-        .sheet(isPresented: $nav.showPalette) {
+        .shadowSheet(isPresented: $nav.showPalette, width: 620) {
             CommandPalette(space: space)
         }
+        .overlayHost()
     }
 
     @ViewBuilder
@@ -126,7 +125,14 @@ struct RootView: View {
         case .wins: AchievementsView(space: space)
         case .tools: WritingToolsView(space: space)
         case .evidence: EvidenceLogView(space: space)
-        case let item: ComingSoonView(item: item)
+        case .planner: PlannerView(space: space)
+        case .meetings: MeetingsView(space: space)
+        case .decisions: DecisionsView(space: space)
+        case .ask: AskView(space: space)
+        case .designCheck: DesignCheckView(space: space)
+        case .dictation: DictationView()
+        case .screenshots: ScreenshotInboxView(space: space)
+        case .settings: SettingsView()
         }
     }
 }
@@ -144,11 +150,16 @@ struct SidebarView: View {
     @Query private var docs: [StoredDocument]
     @Query private var notes: [Note]
     @Query private var feedback: [FeedbackEntry]
+    @Query private var meetings: [Meeting]
+    @Query private var shots: [ScreenshotItem]
+    @State private var recorder = MeetingRecorder.shared
 
     private var openTasks: Int { tasks.filter { $0.spaceRaw == space.rawValue && !$0.isDone }.count }
     private var docCount: Int { docs.filter { $0.spaceRaw == space.rawValue }.count }
     private var noteCount: Int { notes.filter { $0.spaceRaw == space.rawValue }.count }
     private var openFeedback: Int { feedback.filter { $0.spaceRaw == space.rawValue && !$0.isAddressed }.count }
+    private var processingMeetings: Int { meetings.filter { $0.spaceRaw == space.rawValue && ($0.status == "transcribing" || $0.status == "writing") }.count }
+    private var inboxShots: Int { shots.filter { $0.spaceRaw == space.rawValue && $0.status == "inbox" }.count }
 
     private var projectCounts: [String: Int] {
         var counts: [String: Int] = [:]
@@ -174,19 +185,49 @@ struct SidebarView: View {
                     workspaceCard
                         .padding(.bottom, 18)
 
+                    if recorder.isRecording {
+                        Button { nav.go(.meetings) } label: {
+                            HStack(spacing: 10) {
+                                Circle().fill(Theme.red).frame(width: 8, height: 8)
+                                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                                    Text("Recording · \(formatClock(Date().timeIntervalSince(recorder.startedAt ?? Date())))")
+                                        .font(.sBodySStrong).monospacedDigit().foregroundStyle(Theme.redText)
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, 12).frame(height: 38)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.redSoft))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, 10)
+                    }
+
                     VStack(spacing: 2) {
                         navRow(.today)
                         navRow(.tasks, count: openTasks)
+                        navRow(.planner)
+                        navRow(.meetings, count: processingMeetings, alert: false)
                         navRow(.library, count: docCount)
                         navRow(.notes, count: noteCount)
+                    }
+
+                    sectionTitle("Think")
+                    VStack(spacing: 2) {
+                        navRow(.decisions)
+                        navRow(.ask)
+                        navRow(.designCheck)
+                    }
+
+                    sectionTitle("Work tools")
+                    VStack(spacing: 2) {
                         navRow(.feedback, count: openFeedback, alert: openFeedback > 0)
                         navRow(.wins)
                         navRow(.tools)
+                        navRow(.dictation)
+                        navRow(.screenshots, count: inboxShots, alert: inboxShots > 0)
                         navRow(.evidence)
-                        SettingsLink {
-                            rowLabel(icon: "gearshape", title: "Settings", selected: false)
-                        }
-                        .buttonStyle(.plain)
+                        navRow(.settings)
                     }
 
                     let counts = projectCounts
@@ -215,25 +256,6 @@ struct SidebarView: View {
                         }
                     }
 
-                    sectionTitle("Coming next")
-                    VStack(spacing: 2) {
-                        ForEach(SidebarItem.later, id: \.self) { item in
-                            Button { nav.go(item) } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: item.icon).font(.system(size: 14)).frame(width: 18)
-                                    Text(item.title).font(.sBody)
-                                    Spacer()
-                                    Text(item.comingIn ?? "").font(.sMicro).foregroundStyle(Theme.muted)
-                                }
-                                .foregroundStyle(Theme.muted)
-                                .padding(.horizontal, 12)
-                                .frame(height: 34)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(nav.selection == item ? Theme.soft2 : .clear))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 16)
@@ -410,7 +432,7 @@ struct TopBar: View {
                 Image(systemName: "bell")
             }
             .buttonStyle(IconButtonStyle())
-            .popover(isPresented: $showActivity, arrowEdge: .bottom) {
+            .shadowPopover(isPresented: $showActivity, width: 360) {
                 ActivityPopover()
             }
 
@@ -418,6 +440,13 @@ struct TopBar: View {
                 Button { nav.go(.today, action: .focusPlan) } label: { Label("New task for today", systemImage: "checklist") }
                 Button { nav.go(.library, action: .importDocument) } label: { Label("Add documents…", systemImage: "doc.badge.plus") }
                 Button { nav.go(.notes, action: .newNote) } label: { Label("New note", systemImage: "square.and.pencil") }
+                Button { nav.go(.decisions, action: .newDecision) } label: { Label("New decision", systemImage: "signpost.right") }
+                MenuDivider()
+                Button {
+                    nav.go(.meetings)
+                    Task { await MeetingRecorder.shared.start() }
+                } label: { Label("Record a meeting", systemImage: "record.circle") }
+                Button { FloatingPanels.shared.toggleQuickCapture() } label: { Label("Quick capture", systemImage: "bolt") }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
@@ -476,7 +505,7 @@ struct ActivityPopover: View {
 
 struct CommandPalette: View {
     let space: Space
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeModal) private var dismiss
     @State private var query = ""
     @FocusState private var focused: Bool
 
@@ -495,7 +524,7 @@ struct CommandPalette: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         var out: [Hit] = []
         let nav = AppNav.shared
-        for item in SidebarItem.main where q.isEmpty || item.title.localizedCaseInsensitiveContains(q) {
+        for item in SidebarItem.allCases where q.isEmpty || item.title.localizedCaseInsensitiveContains(q) {
             out.append(Hit(icon: item.icon, title: item.title, subtitle: "Go to", action: { nav.go(item) }))
         }
         if q.isEmpty {
@@ -512,6 +541,7 @@ struct CommandPalette: View {
         for n in notes where n.spaceRaw == space.rawValue && (n.title.localizedCaseInsensitiveContains(q) || n.body.localizedCaseInsensitiveContains(q)) {
             out.append(Hit(icon: "note.text", title: n.displayTitle, subtitle: "Note", action: { nav.go(.notes, search: q) }))
         }
+        out.insert(Hit(icon: "sparkle.magnifyingglass", title: "Ask: “\(q)”", subtitle: "Answer from your sources", action: { nav.go(.ask, search: q) }), at: 0)
         out.append(Hit(icon: "doc.text.magnifyingglass", title: "Search documents for “\(q)”", subtitle: "Full text", action: { nav.go(.library, search: q) }))
         return Array(out.prefix(14))
     }
@@ -554,13 +584,13 @@ struct CommandPalette: View {
             .frame(height: 360)
             Rectangle().fill(Theme.line).frame(height: 1)
             HStack {
-                Text("↩ open · Ask your documents arrives in Phase 3").font(.sCaption).foregroundStyle(Theme.muted)
+                Text("↩ open · type a question to Ask your documents").font(.sCaption).foregroundStyle(Theme.muted)
                 Spacer()
             }
             .padding(.horizontal, 18)
             .frame(height: 36)
         }
-        .frame(width: 600)
+        .frame(width: 620)
         .background(Theme.card)
         .onAppear { focused = true }
         .onExitCommand { dismiss() }
@@ -570,16 +600,6 @@ struct CommandPalette: View {
         guard let hit else { return }
         dismiss()
         hit.action()
-    }
-}
-
-struct ComingSoonView: View {
-    var item: SidebarItem
-
-    var body: some View {
-        EmptyState(icon: item.icon,
-                   title: "\(item.title) arrives in \(item.comingIn ?? "a later phase")",
-                   message: "This section is planned and will appear here once that phase is built.")
     }
 }
 

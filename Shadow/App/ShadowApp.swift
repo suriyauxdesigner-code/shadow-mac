@@ -16,12 +16,9 @@ struct ShadowApp: App {
             LockGate(lock: lock) {
                 RootView()
                     .overlay(alignment: .bottomTrailing) { AISetupCard() }
-                    .task {
-                        Updater.shared.checkInBackground()
-                        await AIRuntime.shared.ensureReady()
-                    }
+                    .task { await Startup.run() }
             }
-            .frame(minWidth: 1120, minHeight: 700)
+            .frame(minWidth: 1180, minHeight: 720)
             .font(.sBody)
             .foregroundStyle(Theme.ink)
             .tint(Theme.accent)
@@ -30,13 +27,34 @@ struct ShadowApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 900)
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { AppNav.shared.go(.settings) }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
             CommandGroup(after: .newItem) {
                 Button("Search, jump or ask…") { AppNav.shared.showPalette = true }
                     .keyboardShortcut("k", modifiers: .command)
                 Button("New note") { AppNav.shared.go(.notes, action: .newNote) }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("New decision") { AppNav.shared.go(.decisions, action: .newDecision) }
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
                 Button("Add documents…") { AppNav.shared.go(.library, action: .importDocument) }
                     .keyboardShortcut("o", modifiers: .command)
+                Button("Record a meeting") {
+                    AppNav.shared.go(.meetings)
+                    Task { await MeetingRecorder.shared.start() }
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+            }
+            CommandMenu("Go") {
+                ForEach(Array(SidebarItem.allCases.enumerated()), id: \.element) { index, item in
+                    if index < 9 {
+                        Button(item.title) { AppNav.shared.go(item) }
+                            .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                    } else {
+                        Button(item.title) { AppNav.shared.go(item) }
+                    }
+                }
             }
         }
 
@@ -45,15 +63,36 @@ struct ShadowApp: App {
                 .modelContainer(Persistence.container)
                 .font(.sBody)
                 .tint(Theme.accent)
+                .overlayHost()
         } label: {
-            Image(systemName: "circle.hexagongrid.fill")
+            Image(systemName: MeetingRecorder.shared.isRecording ? "record.circle.fill" : "circle.hexagongrid.fill")
         }
         .menuBarExtraStyle(.window)
+    }
+}
 
-        Settings {
-            SettingsView()
-                .modelContainer(Persistence.container)
-                .tint(Theme.accent)
+/// Starts the background helpers once: local AI, speech model, call detection, shortcuts, watchers, index.
+@MainActor
+enum Startup {
+    private static var done = false
+
+    static func run() async {
+        guard !done else { return }
+        done = true
+        let container = Persistence.container
+        MeetingRecorder.shared.startMonitoring(container: container)
+        DictationController.shared.container = container
+        DictationController.shared.registerShortcuts()
+        FigmaHelper.shared.start(container: container)
+        ScreenshotInbox.shared.start(container: container)
+        Updater.shared.checkInBackground()
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        await AIRuntime.shared.ensureReady()
+        // Speech model and search index prepare quietly in the background.
+        Task { await SpeechEngine.shared.prepare() }
+        Task {
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            await Indexer.shared.refresh(context: container.mainContext)
         }
     }
 }
@@ -69,6 +108,16 @@ enum Persistence {
             AuditEvent.self,
             Achievement.self,
             FeedbackEntry.self,
+            Meeting.self,
+            Decision.self,
+            IndexChunk.self,
+            AskEntry.self,
+            DictationEntry.self,
+            VocabWord.self,
+            PlanBlock.self,
+            WorkSession.self,
+            ScreenshotItem.self,
+            DesignCheck.self,
         ])
         let url = FileStore.appSupport.appendingPathComponent("Shadow.store")
         let config = ModelConfiguration("Shadow", schema: schema, url: url)

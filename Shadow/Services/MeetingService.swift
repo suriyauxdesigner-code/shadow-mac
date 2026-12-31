@@ -1,0 +1,460 @@
+import Foundation
+import AppKit
+import CoreAudio
+import SwiftData
+import UserNotifications
+
+/// Which other apps are using the microphone right now (CoreAudio process list, macOS 14+).
+enum MicUsage {
+    struct User: Hashable {
+        var pid: pid_t
+        var bundleID: String
+        var name: String
+    }
+
+    static func currentUsers() -> [User] {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return [] }
+        let me = ProcessInfo.processInfo.processIdentifier
+        var users: [User] = []
+        for id in ids {
+            guard uint32(id, kAudioProcessPropertyIsRunningInput) == 1 else { continue }
+            let pid = pid_t(Int32(bitPattern: uint32(id, kAudioProcessPropertyPID)))
+            if pid == me || pid <= 0 { continue }
+            let bundle = string(id, kAudioProcessPropertyBundleID) ?? ""
+            let app = NSRunningApplication(processIdentifier: pid)
+            let name = app?.localizedName ?? bundle
+            let bid = app?.bundleIdentifier ?? bundle
+            if bid.hasPrefix("com.apple.") && !bid.contains("FaceTime") { continue }
+            users.append(User(pid: pid, bundleID: bid, name: name))
+        }
+        return users
+    }
+
+    private static func uint32(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32 {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return 0 }
+        return value
+    }
+
+    private static func string(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value?.takeRetainedValue() as String?
+    }
+
+    static let knownCallApps: [String: String] = [
+        "us.zoom.xos": "Zoom",
+        "com.microsoft.teams2": "Teams",
+        "com.microsoft.teams": "Teams",
+        "com.tinyspeck.slackmacgap": "Slack",
+        "com.apple.FaceTime": "FaceTime",
+        "com.cisco.webexmeetingsapp": "Webex",
+        "Cisco-Systems.Spark": "Webex",
+        "com.hnc.Discord": "Discord",
+        "com.google.Chrome": "Google Meet (Chrome)",
+        "com.apple.Safari": "Safari",
+        "company.thebrowser.Browser": "Arc",
+        "com.microsoft.edgemac": "Edge",
+        "org.mozilla.firefox": "Firefox",
+        "com.brave.Browser": "Brave",
+        "net.whatsapp.WhatsApp": "WhatsApp",
+    ]
+}
+
+/// Records meetings (no bot joins the call): your mic + the call's audio, optional window recording and slides.
+/// Detects calls by watching which apps use the mic, asks first, and stops by itself when the call ends.
+@MainActor
+@Observable
+final class MeetingRecorder {
+    static let shared = MeetingRecorder()
+
+    private(set) var current: Meeting?
+    private(set) var startedAt: Date?
+    private(set) var level: Float = 0
+    private(set) var othersLevel: Float = 0
+    private(set) var detectedApp: MicUsage.User?
+    var lastError: String?
+
+    private var mic: MicRecorder?
+    private var system: SystemCapture?
+    private var timer: Timer?
+    private var quietSince: Date?
+    private var dismissedPIDs: Set<pid_t> = []
+    private var promptOpen = false
+    private var autoStopEnabledForCurrent = false
+    var container: ModelContainer?
+
+    var isRecording: Bool { current != nil }
+
+    static var detectEnabled: Bool { UserDefaults.standard.object(forKey: "meetingDetect") as? Bool ?? true }
+    static var autoStart: Bool { UserDefaults.standard.bool(forKey: "meetingAutoStart") }
+    static var autoStop: Bool { UserDefaults.standard.object(forKey: "meetingAutoStop") as? Bool ?? true }
+    static var recordScreen: Bool { UserDefaults.standard.bool(forKey: "meetingRecordScreen") }
+    static var captureSlides: Bool { UserDefaults.standard.object(forKey: "meetingSlides") as? Bool ?? true }
+    static var anyApp: Bool { UserDefaults.standard.bool(forKey: "meetingAnyApp") }
+
+    func startMonitoring(container: ModelContainer) {
+        self.container = container
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+            MainActor.assumeIsolated { MeetingRecorder.shared.tick() }
+        }
+        recoverInterrupted()
+    }
+
+    private func tick() {
+        level = mic?.level ?? 0
+        othersLevel = system?.level ?? 0
+        let users = MicUsage.currentUsers()
+
+        if isRecording {
+            // Auto-stop once no other app has used the mic for 20 seconds.
+            guard autoStopEnabledForCurrent else { return }
+            if users.isEmpty {
+                if quietSince == nil { quietSince = Date() }
+                if let q = quietSince, Date().timeIntervalSince(q) > 20 {
+                    Task { await stop(reason: "The call ended, so Shadow stopped recording.") }
+                }
+            } else {
+                quietSince = nil
+            }
+            return
+        }
+
+        guard Self.detectEnabled else { return }
+        let candidates = users.filter { Self.anyApp || MicUsage.knownCallApps[$0.bundleID] != nil }
+        dismissedPIDs = dismissedPIDs.intersection(Set(users.map(\.pid)))
+        guard let user = candidates.first(where: { !dismissedPIDs.contains($0.pid) }) else {
+            if detectedApp != nil { detectedApp = nil; FloatingPanels.shared.hideMeetingPrompt() }
+            return
+        }
+        if detectedApp?.pid == user.pid { return }
+        detectedApp = user
+        if Self.autoStart {
+            Task { await start(appName: user.name, bundleID: user.bundleID, auto: true) }
+        } else {
+            FloatingPanels.shared.showMeetingPrompt(appName: MicUsage.knownCallApps[user.bundleID] ?? user.name)
+            Notifier.post(title: "\(user.name) is using your mic", body: "Want Shadow to take notes? Open the prompt at the top of your screen.")
+        }
+    }
+
+    func dismissDetection() {
+        if let d = detectedApp { dismissedPIDs.insert(d.pid) }
+        detectedApp = nil
+        FloatingPanels.shared.hideMeetingPrompt()
+    }
+
+    func acceptDetection() {
+        guard let d = detectedApp else { return }
+        FloatingPanels.shared.hideMeetingPrompt()
+        Task { await start(appName: d.name, bundleID: d.bundleID, auto: true) }
+    }
+
+    /// Starts recording. `auto` = started for a detected call, so it stops by itself when the call ends.
+    func start(appName: String = "", bundleID: String? = nil, auto: Bool = false, title: String? = nil, space: Space? = nil) async {
+        guard current == nil, let container else { return }
+        lastError = nil
+        guard await MicRecorder.requestAccess() else {
+            lastError = "Shadow needs microphone access. Turn it on in System Settings → Privacy & Security → Microphone."
+            return
+        }
+        let context = container.mainContext
+        let spaceValue = space ?? Space(rawValue: UserDefaults.standard.string(forKey: "currentSpace") ?? "work") ?? .work
+        let name = title ?? defaultTitle(appName: appName)
+        let meeting = Meeting(title: name, space: spaceValue, appName: appName)
+        context.insert(meeting)
+
+        let mic = MicRecorder()
+        do {
+            try mic.start(to: meeting.micURL)
+        } catch {
+            context.delete(meeting)
+            lastError = error.localizedDescription
+            return
+        }
+        self.mic = mic
+
+        let capture = SystemCapture()
+        let video = Self.recordScreen ? meeting.videoURL : nil
+        let slides = Self.captureSlides ? meeting.folder.appendingPathComponent("slides", isDirectory: true) : nil
+        do {
+            try await capture.start(audioURL: meeting.systemURL, videoURL: video, slidesFolder: slides, appBundleID: bundleID)
+            meeting.hasSystemAudio = true
+            meeting.hasVideo = video != nil
+            system = capture
+        } catch {
+            // Mic only. Ask for screen permission once so next time both sides are captured.
+            if !SystemCapture.hasPermission { SystemCapture.requestPermission() }
+            lastError = "Recording your mic only. " + error.localizedDescription
+        }
+
+        current = meeting
+        startedAt = Date()
+        quietSince = nil
+        autoStopEnabledForCurrent = auto && Self.autoStop
+        Audit.log(context, kind: "meeting", detail: "Started recording “\(name)”", space: spaceValue)
+        try? context.save()
+        FloatingPanels.shared.showRecordingPill()
+    }
+
+    func stop(reason: String? = nil) async {
+        guard let meeting = current, let container else { return }
+        let context = container.mainContext
+        mic?.stop()
+        if let system {
+            await system.stop()
+            meeting.slideFiles = system.slideFiles
+        }
+        mic = nil
+        system = nil
+        meeting.endedAt = Date()
+        meeting.status = "transcribing"
+        current = nil
+        startedAt = nil
+        detectedApp = nil
+        FloatingPanels.shared.hideRecordingPill()
+        Audit.log(context, kind: "meeting", detail: "Stopped recording “\(meeting.title)” (\(formatDuration(meeting.duration)))", space: meeting.space)
+        try? context.save()
+        if let reason { Notifier.post(title: "Meeting saved", body: reason) }
+        Task { await MeetingProcessor.process(meeting, context: context) }
+    }
+
+    func discard() {
+        guard let meeting = current, let container else { return }
+        mic?.stop()
+        let sys = system
+        Task { await sys?.stop() }
+        mic = nil
+        system = nil
+        current = nil
+        startedAt = nil
+        FloatingPanels.shared.hideRecordingPill()
+        try? FileManager.default.removeItem(at: meeting.folder)
+        container.mainContext.delete(meeting)
+        try? container.mainContext.save()
+    }
+
+    private func defaultTitle(appName: String) -> String {
+        let time = Date().formatted(date: .abbreviated, time: .shortened)
+        let app = MicUsage.knownCallApps.first(where: { $0.value == appName })?.value ?? appName
+        return app.isEmpty ? "Meeting · \(time)" : "\(app) call · \(time)"
+    }
+
+    /// Meetings left "recording" after a crash or quit get processed with whatever audio exists.
+    private func recoverInterrupted() {
+        guard let container else { return }
+        let context = container.mainContext
+        let stuck = (try? context.fetch(FetchDescriptor<Meeting>()))?.filter { $0.isBusy } ?? []
+        for m in stuck {
+            if m.endedAt == nil { m.endedAt = Date() }
+            m.status = "transcribing"
+            Task { await MeetingProcessor.process(m, context: context) }
+        }
+    }
+}
+
+/// After a meeting: transcribe both sides, merge, then write grounded notes.
+@MainActor
+enum MeetingProcessor {
+    private struct RawItem: Decodable { var text: String?; var quote: String? }
+    private struct RawAction: Decodable { var title: String?; var owner: String?; var due: String?; var quote: String? }
+    private struct RawNotes: Decodable {
+        var summary: String?
+        var points: [RawItem]?
+        var decisions: [RawItem]?
+        var actions: [RawAction]?
+        var questions: [RawItem]?
+    }
+
+    static func process(_ meeting: Meeting, context: ModelContext) async {
+        do {
+            meeting.status = "transcribing"
+            meeting.statusDetail = "Turning speech into text on this Mac…"
+            let vocab = ((try? context.fetch(FetchDescriptor<VocabWord>())) ?? []).map(\.word)
+            var lines: [TranscriptLine] = []
+            let you = (meeting.speakerNames.first?.isEmpty == false) ? meeting.speakerNames[0] : "You"
+            if FileManager.default.fileExists(atPath: meeting.micURL.path) {
+                let segs = try await SpeechEngine.shared.transcribe(meeting.micURL, vocabulary: vocab)
+                lines += segs.map { TranscriptLine(speaker: you, start: $0.start, end: $0.end, text: $0.text) }
+            }
+            if meeting.hasSystemAudio, FileManager.default.fileExists(atPath: meeting.systemURL.path) {
+                let segs = try await SpeechEngine.shared.transcribe(meeting.systemURL, vocabulary: vocab)
+                let others = lines
+                let theirs = segs.map { TranscriptLine(speaker: "Others", start: $0.start, end: $0.end, text: $0.text) }
+                // Drop your-mic lines that are just the speaker echo of the other side.
+                lines = others.filter { mine in
+                    !theirs.contains { abs($0.start - mine.start) < 3 && similarity($0.text, mine.text) > 0.7 }
+                } + theirs
+            }
+            lines.sort { $0.start < $1.start }
+            meeting.transcript = lines
+
+            // Slide text (OCR) so notes and Ask can use what was shown.
+            if !meeting.slideFiles.isEmpty {
+                var texts: [String] = []
+                for name in meeting.slideFiles {
+                    let url = meeting.folder.appendingPathComponent("slides").appendingPathComponent(name)
+                    if let image = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                       let text = try? TextExtractor.ocr(image) {
+                        texts.append(text)
+                    } else {
+                        texts.append("")
+                    }
+                }
+                meeting.slideText = texts
+            }
+            try? context.save()
+
+            guard !lines.isEmpty else {
+                meeting.status = "ready"
+                meeting.statusDetail = "No speech was found in this recording."
+                try? context.save()
+                return
+            }
+            meeting.status = "writing"
+            meeting.statusDetail = "Writing notes from the transcript…"
+            try? context.save()
+            meeting.notes = try await writeNotes(meeting)
+            meeting.status = "ready"
+            meeting.statusDetail = ""
+            Audit.log(context, kind: "meeting", detail: "Notes ready for “\(meeting.title)”", space: meeting.space)
+            try? context.save()
+            Notifier.post(title: "Meeting notes ready", body: meeting.title)
+            Task { await Indexer.shared.indexMeeting(meeting, context: context) }
+        } catch {
+            meeting.status = "failed"
+            meeting.statusDetail = error.localizedDescription
+            try? context.save()
+        }
+    }
+
+    static func rewriteNotes(_ meeting: Meeting, context: ModelContext) async {
+        meeting.status = "writing"
+        meeting.statusDetail = "Writing notes from the transcript…"
+        do {
+            meeting.notes = try await writeNotes(meeting)
+            meeting.status = "ready"
+            meeting.statusDetail = ""
+        } catch {
+            meeting.status = "failed"
+            meeting.statusDetail = error.localizedDescription
+        }
+        try? context.save()
+    }
+
+    static func writeNotes(_ meeting: Meeting) async throws -> MeetingNotes {
+        let lines = meeting.transcript
+        let normalizedLines = lines.map { Grounding.normalize($0.text) }
+        let chunks = chunk(lines, maxChars: 9000)
+        var summaries: [String] = []
+        var points: [MeetingItem] = []
+        var decisions: [MeetingItem] = []
+        var actions: [MeetingAction] = []
+        var questions: [MeetingItem] = []
+
+        func ground(_ quote: String?) -> (Bool, Double?) {
+            guard let quote, let index = Grounding.locateLine(quote, in: normalizedLines) else { return (false, nil) }
+            return (true, lines[index].start)
+        }
+        func clean(_ s: String?) -> String? {
+            let t = s?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (t.isEmpty || t.lowercased() == "null") ? nil : t
+        }
+
+        for (index, part) in chunks.enumerated() {
+            let user = Prompts.meetingUser(title: meeting.title, part: index + 1, of: chunks.count, transcript: part,
+                                           userNotes: index == 0 ? meeting.userNotes : "")
+            let raw = try await AISettings.client.json(RawNotes.self, system: Prompts.meetingSystem, user: user, numCtx: 16384)
+            if let s = clean(raw.summary) { summaries.append(s) }
+            for p in raw.points ?? [] { if let t = clean(p.text) { let g = ground(p.quote); points.append(MeetingItem(text: t, quote: clean(p.quote), time: g.1, verified: g.0)) } }
+            for p in raw.decisions ?? [] { if let t = clean(p.text) { let g = ground(p.quote); decisions.append(MeetingItem(text: t, quote: clean(p.quote), time: g.1, verified: g.0)) } }
+            for p in raw.questions ?? [] { if let t = clean(p.text) { let g = ground(p.quote); questions.append(MeetingItem(text: t, quote: clean(p.quote), time: g.1, verified: g.0)) } }
+            for a in raw.actions ?? [] {
+                if let t = clean(a.title) {
+                    let g = ground(a.quote)
+                    actions.append(MeetingAction(title: t, owner: clean(a.owner), due: clean(a.due), quote: clean(a.quote), time: g.1, verified: g.0))
+                }
+            }
+        }
+
+        var summary = summaries.first ?? ""
+        if summaries.count > 1 {
+            let facts = summaries.map { "- \($0)" }.joined(separator: "\n")
+            summary = try await AISettings.client.chat(system: Prompts.overviewSystem, user: facts, json: false, numCtx: 6144)
+        }
+        let showUnverified = UserDefaults.standard.object(forKey: "showUnverified") as? Bool ?? true
+        func keep<T>(_ items: [T], _ verified: (T) -> Bool) -> [T] { showUnverified ? items : items.filter(verified) }
+        return MeetingNotes(
+            summary: summary,
+            points: keep(DocumentPipeline.dedupe(points) { $0.text.lowercased() }) { $0.verified },
+            decisions: keep(DocumentPipeline.dedupe(decisions) { $0.text.lowercased() }) { $0.verified },
+            actions: keep(DocumentPipeline.dedupe(actions) { $0.title.lowercased() }) { $0.verified },
+            questions: keep(DocumentPipeline.dedupe(questions) { $0.text.lowercased() }) { $0.verified },
+            model: AISettings.model,
+            createdAt: Date()
+        )
+    }
+
+    static func chunk(_ lines: [TranscriptLine], maxChars: Int) -> [String] {
+        var chunks: [String] = []
+        var current = ""
+        for line in lines {
+            let text = "[\(formatClock(line.start))] \(line.speaker): \(line.text)\n"
+            if current.count + text.count > maxChars, !current.isEmpty {
+                chunks.append(current)
+                current = ""
+            }
+            current += text
+        }
+        if !current.isEmpty { chunks.append(current) }
+        return chunks
+    }
+
+    static func similarity(_ a: String, _ b: String) -> Double {
+        let x = Set(Grounding.normalize(a).split(separator: " "))
+        let y = Set(Grounding.normalize(b).split(separator: " "))
+        guard !x.isEmpty, !y.isEmpty else { return 0 }
+        return Double(x.intersection(y).count) / Double(x.union(y).count)
+    }
+
+    /// Adds meeting actions to Tasks (only the ones the user confirms).
+    static func addAction(_ action: MeetingAction, from meeting: Meeting, context: ModelContext) -> TaskItem {
+        let task = TaskItem(title: action.title, space: meeting.space, origin: "meeting")
+        var details: [String] = []
+        if let owner = action.owner { details.append("Owner: \(owner)") }
+        if let due = action.due { details.append("Due: \(due)") }
+        task.details = details.joined(separator: "\n")
+        task.sourceTitle = meeting.title
+        task.sourceQuote = action.quote
+        task.verified = action.verified
+        task.sourceUnit = "Meeting"
+        task.project = meeting.project
+        task.due = action.due
+        context.insert(task)
+        Audit.log(context, kind: "task", detail: "Added task “\(action.title)” from meeting “\(meeting.title)”", space: meeting.space)
+        return task
+    }
+}
+
+enum Notifier {
+    static func post(title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+}

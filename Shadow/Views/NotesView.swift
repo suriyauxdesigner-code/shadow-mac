@@ -81,11 +81,11 @@ struct NotesView: View {
                             ForEach(notes) { note in
                                 NoteCard(note: note, selected: note.id == selection)
                                     .onTapGesture { selection = note.id }
-                                    .contextMenu {
+                                    .shadowContextMenu {
                                         Button(note.pinned ? "Unpin" : "Pin") { note.pinned.toggle() }
                                         Button("Duplicate") { duplicate(note) }
                                         Button("Copy text") { copyToClipboard(note.body) }
-                                        Divider()
+                                        MenuDivider()
                                         Button("Delete", role: .destructive) { delete(note) }
                                     }
                             }
@@ -224,7 +224,7 @@ struct NoteEditor: View {
                     Button("Copy text") { copyToClipboard(note.body) }
                     Button("Copy as Markdown") { copyToClipboard("# \(note.displayTitle)\n\n\(note.body)") }
                     Button("Duplicate") { onDuplicate() }
-                    Divider()
+                    MenuDivider()
                     Button("Delete note", role: .destructive) { onDelete() }
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 30, height: 30)
@@ -274,7 +274,7 @@ struct NoteEditor: View {
         .frame(maxWidth: .infinity, alignment: .center)
         .onChange(of: note.body) { note.updatedAt = Date() }
         .onChange(of: note.title) { note.updatedAt = Date() }
-        .sheet(item: $recap) { item in
+        .shadowSheet(item: $recap, width: 620) { item in
             TextResultSheet(title: "Recap message", text: item.text)
         }
     }
