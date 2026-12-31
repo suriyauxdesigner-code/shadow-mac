@@ -3,6 +3,7 @@ import SwiftData
 import UserNotifications
 
 /// Task rules shared by every screen: status changes, repeats, reminders and quick-add shortcuts.
+@MainActor
 enum TaskService {
 
     // MARK: Status
