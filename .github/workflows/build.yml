@@ -1,0 +1,83 @@
+name: Build Shadow
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack code bundle
+        run: |
+          if [ -f bundle/shadow.tar.gz.b64 ]; then
+            python3 -c "import base64; open('/tmp/shadow.tar.gz','wb').write(base64.b64decode(open('bundle/shadow.tar.gz.b64').read()))"
+            rm -rf Shadow Shadow.xcodeproj
+            tar -xzf /tmp/shadow.tar.gz -C .
+            rm -rf bundle
+            git config user.name "shadow-builder"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Update app code" || echo "Nothing to commit"
+            git push
+          fi
+
+      - name: Fetch fonts (Instrument Sans, JetBrains Mono)
+        run: |
+          mkdir -p /tmp/fonts Shadow/Resources/Fonts && cd /tmp/fonts
+          npm pack @fontsource/instrument-sans@6.0.1 @fontsource/jetbrains-mono@6.0.2 >/dev/null
+          for f in *.tgz; do mkdir -p "${f%.tgz}" && tar xzf "$f" -C "${f%.tgz}"; done
+          pip3 install --quiet --break-system-packages fonttools brotli || pip3 install --quiet fonttools brotli
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/make_fonts.py /tmp/fonts Shadow/Resources/Fonts
+
+      - name: Pick newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Build app
+        run: |
+          set -o pipefail
+          xcodebuild -project Shadow.xcodeproj -target Shadow -configuration Release \
+            SYMROOT="$PWD/build" \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
+            CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES \
+            2>&1 | tee build.log | grep -E "error:|warning: |BUILD (SUCCEEDED|FAILED)" || true
+          if ! grep -q "BUILD SUCCEEDED" build.log; then
+            echo "## Build failed" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -E "error:" build.log | sed "s#$PWD/##" | sort -u | head -60 >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Make installer (.dmg)
+        run: |
+          mkdir -p dmg
+          cp -R build/Release/Shadow.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Shadow" -srcfolder dmg -ov -format UDZO Shadow.dmg
+          ls -la Shadow.dmg
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="v0.${GITHUB_RUN_NUMBER}"
+          gh release create "$VERSION" Shadow.dmg \
+            --title "Shadow $VERSION" \
+            --notes "Download Shadow.dmg, open it and drag Shadow into Applications." \
+            --latest
+          echo "## Built Shadow $VERSION" >> "$GITHUB_STEP_SUMMARY"
