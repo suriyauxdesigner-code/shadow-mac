@@ -11,6 +11,11 @@ enum Backup {
             var title, details, space, origin, priority: String
             var isDone: Bool; var due: String?; var plannedFor, completedAt: Date?; var createdAt: Date
             var sourceTitle, sourceQuote: String?; var sourcePage: Int?; var verified: Bool; var steps: [String]
+            // v0.8+
+            var doneSteps: [Int]? = nil
+            var status: String? = nil, difficulty: String? = nil, estimate: Int? = nil
+            var dueDate: Date? = nil, dueHasTime: Bool? = nil, remind: Bool? = nil
+            var project: String? = nil, tags: [String]? = nil, recurrence: String? = nil
         }
         struct DocDTO: Codable {
             var title, originalFileName, storedFileName, sha256, space, unitName: String
@@ -61,7 +66,10 @@ enum Backup {
             notes: notes.map { ExportFile.NoteDTO(title: $0.title, body: $0.body, space: $0.spaceRaw, createdAt: $0.createdAt, updatedAt: $0.updatedAt) },
             tasks: tasks.map { ExportFile.TaskDTO(title: $0.title, details: $0.details, space: $0.spaceRaw, origin: $0.origin, priority: $0.priorityRaw,
                                      isDone: $0.isDone, due: $0.due, plannedFor: $0.plannedFor, completedAt: $0.completedAt, createdAt: $0.createdAt,
-                                     sourceTitle: $0.sourceTitle, sourceQuote: $0.sourceQuote, sourcePage: $0.sourcePage, verified: $0.verified, steps: $0.steps) },
+                                     sourceTitle: $0.sourceTitle, sourceQuote: $0.sourceQuote, sourcePage: $0.sourcePage, verified: $0.verified, steps: $0.steps,
+                                     doneSteps: $0.doneSteps, status: $0.statusRaw, difficulty: $0.difficultyRaw, estimate: $0.estimateMinutes,
+                                     dueDate: $0.dueDate, dueHasTime: $0.dueHasTime, remind: $0.remind, project: $0.project, tags: $0.tags,
+                                     recurrence: $0.recurrenceRaw) },
             documents: docs.map { ExportFile.DocDTO(title: $0.title, originalFileName: $0.originalFileName, storedFileName: $0.storedFileName,
                                         sha256: $0.sha256, space: $0.spaceRaw, unitName: $0.unitName, importedAt: $0.importedAt,
                                         pages: $0.pages, analysis: $0.analysis) },
@@ -97,6 +105,10 @@ enum Backup {
             task.details = t.details; task.isDone = t.isDone; task.due = t.due; task.plannedFor = t.plannedFor
             task.completedAt = t.completedAt; task.createdAt = t.createdAt; task.sourceTitle = t.sourceTitle
             task.sourceQuote = t.sourceQuote; task.sourcePage = t.sourcePage; task.verified = t.verified; task.steps = t.steps
+            task.doneSteps = t.doneSteps ?? []; task.statusRaw = t.status ?? (t.isDone ? "done" : "todo")
+            task.difficultyRaw = t.difficulty ?? "medium"; task.estimateMinutes = t.estimate ?? 0
+            task.dueDate = t.dueDate; task.dueHasTime = t.dueHasTime ?? false; task.remind = t.remind ?? true
+            task.project = t.project ?? ""; task.tags = t.tags ?? []; task.recurrenceRaw = t.recurrence ?? "none"
             context.insert(task); count += 1
         }
         for d in file.documents {

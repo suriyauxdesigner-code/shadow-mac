@@ -13,10 +13,21 @@ struct LibraryView: View {
     @State private var importing = false
     @State private var dropTargeted = false
     @State private var message: String?
+    @State private var projectFilter: String?
+    @State private var statusFilter = "all"
+
+    private var spaceDocs: [StoredDocument] { allDocs.filter { $0.spaceRaw == space.rawValue } }
+    private var projects: [String] { Array(Set(spaceDocs.map(\.project).filter { !$0.isEmpty })).sorted() }
 
     private var docs: [StoredDocument] {
         allDocs.filter { doc in
             guard doc.spaceRaw == space.rawValue else { return false }
+            if let projectFilter, doc.project != projectFilter { return false }
+            switch statusFilter {
+            case "analyzed": if doc.status != "analyzed" { return false }
+            case "new": if doc.status == "analyzed" { return false }
+            default: break
+            }
             if search.isEmpty { return true }
             return doc.title.localizedCaseInsensitiveContains(search)
                 || doc.project.localizedCaseInsensitiveContains(search)
@@ -32,17 +43,36 @@ struct LibraryView: View {
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
-                HStack {
-                    TextField("Search titles and full text", text: $search)
-                        .textFieldStyle(.shadow)
-                    Button {
-                        importing = true
-                    } label: {
-                        Image(systemName: "plus")
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Library").font(.sTitleL).foregroundStyle(Theme.ink)
+                            Text("\(spaceDocs.count) document\(spaceDocs.count == 1 ? "" : "s") · originals kept read-only").font(.sCaption).foregroundStyle(Theme.muted)
+                        }
+                        Spacer()
+                        Button { importing = true } label: { Label("Add", systemImage: "plus") }
+                            .buttonStyle(.shadowPrimarySmall)
+                            .help("Add documents (⌘O)")
                     }
-                    .help("Add documents")
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                        TextField("Search titles and full text", text: $search).textFieldStyle(.plain).font(.sBodyS)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                    HStack(spacing: 6) {
+                        PillTabs(options: ["all", "analyzed", "new"], selection: $statusFilter, title: { f in
+                            switch f { case "analyzed": return "Analysed"; case "new": return "Not analysed"; default: return "All" }
+                        })
+                        Spacer(minLength: 0)
+                        if !projects.isEmpty {
+                            FilterMenu(title: "Project", icon: "folder", options: projects, selection: $projectFilter, label: { $0 })
+                        }
+                    }
                 }
-                .padding(12)
+                .padding(14)
 
                 if let message {
                     Text(message).font(.sCaption).foregroundStyle(Theme.gray)
@@ -53,10 +83,21 @@ struct LibraryView: View {
                 if docs.isEmpty {
                     dropHint
                 } else {
-                    List(docs, id: \.id, selection: $selection) { doc in
-                        DocumentRow(doc: doc).tag(doc.id)
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(docs) { doc in
+                                DocumentRow(doc: doc)
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selection == doc.id ? Theme.soft2 : Theme.card))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selection == doc.id ? Theme.line2 : Theme.line, lineWidth: 1))
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { selection = doc.id }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 14)
                     }
-                    .listStyle(.inset).scrollContentBackground(.hidden)
                 }
             }
             .frame(minWidth: 280, idealWidth: 320, maxWidth: 420)
@@ -117,7 +158,7 @@ struct DocumentRow: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon).font(.sTitleL).foregroundStyle(Theme.gray).frame(width: 22)
             VStack(alignment: .leading, spacing: 3) {
-                Text(doc.title).lineLimit(2)
+                Text(doc.title).font(.sBodyStrong).foregroundStyle(Theme.ink).lineLimit(2)
                 HStack(spacing: 6) {
                     Text(doc.importedAt.formatted(date: .abbreviated, time: .omitted))
                     if !doc.project.isEmpty { Text("· \(doc.project)") }

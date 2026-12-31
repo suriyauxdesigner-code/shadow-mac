@@ -1,150 +1,187 @@
 import SwiftUI
 import SwiftData
 
+/// One task in a list. Click to open its details; the circle ticks it off.
 struct TaskRow: View {
     @Bindable var task: TaskItem
     var showSource = true
+    var selected = false
+    /// When set, clicking opens details in the caller's side panel; otherwise a sheet opens.
+    var onOpen: (() -> Void)? = nil
+
     @Environment(\.modelContext) private var context
-    @State private var expanded = false
-    @State private var planning = false
-    @State private var error: String?
+    @State private var showDetail = false
+    @State private var hovering = false
 
     private var today: Date { Calendar.current.startOfDay(for: .now) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                Button(action: toggleDone) {
-                    Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
-                        .font(.sTitleL)
-                        .foregroundStyle(task.isDone ? Theme.accent : Theme.muted)
-                }
-                .buttonStyle(.plain)
-                .help(task.isDone ? "Mark as not done" : "Mark as done")
+        HStack(alignment: .top, spacing: 12) {
+            StatusToggle(task: task)
+                .padding(.top, 1)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(task.title)
-                        .strikethrough(task.isDone)
-                        .foregroundStyle(task.isDone ? Theme.muted : Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
-                        Pill(text: task.priority.title, color: priorityColor(task.priority))
-                        if let due = task.due { Pill(text: "Due: \(due)", color: .blue) }
-                        if task.isPlanned(on: today) { Pill(text: "Today", color: Theme.accent) }
-                        if showSource, let source = task.sourceTitle {
-                            Label(sourceLabel(source), systemImage: "doc.text")
-                                .font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
-                            if task.origin == "document" { VerifiedBadge(verified: task.verified) }
-                        }
-                        if !task.steps.isEmpty {
-                            Text("\(task.doneSteps.count)/\(task.steps.count) steps").font(.sCaption).foregroundStyle(Theme.gray)
-                        }
-                    }
-                }
-                Spacer(minLength: 8)
-                Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(Theme.gray)
-                }
-                .buttonStyle(.plain)
-                Menu {
-                    Picker("Priority", selection: Binding(get: { task.priority }, set: { task.priority = $0 })) {
-                        ForEach(Priority.allCases) { Text($0.title).tag($0) }
-                    }
-                    if task.isPlanned(on: today) {
-                        Button("Remove from today") { task.plannedFor = nil }
-                    } else {
-                        Button("Add to today") { task.plannedFor = today }
-                    }
-                    Button("Move to tomorrow") {
-                        task.plannedFor = Calendar.current.date(byAdding: .day, value: 1, to: today)
-                    }
-                    Button("Plan steps with AI") { Task { await planSteps() } }
-                    Hairline()
-                    Button("Delete", role: .destructive) {
-                        Audit.log(context, kind: "task", detail: "Deleted task “\(task.title)”", space: task.space)
-                        context.delete(task)
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-            }
-
-            if expanded {
-                VStack(alignment: .leading, spacing: 10) {
-                    TextField("Details", text: $task.details, axis: .vertical)
-                        .textFieldStyle(.shadow)
-                        .lineLimit(1...6)
-                    if let quote = task.sourceQuote {
-                        QuoteBlock(quote: quote, page: task.sourcePage, unit: task.sourceUnit ?? "Page", verified: task.verified)
-                    }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(task.title)
+                    .font(.sBody)
+                    .strikethrough(task.isDone, color: Theme.muted)
+                    .foregroundStyle(task.isDone ? Theme.muted : Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                FlowLayout(spacing: 6) {
+                    PriorityBadge(priority: task.priority)
+                    if task.status == .doing || task.status == .blocked { StatusBadge(status: task.status) }
+                    DueChip(task: task)
+                    DifficultyMeter(difficulty: task.difficulty)
+                    EstimateChip(minutes: task.estimateMinutes)
                     if !task.steps.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Steps (AI suggestions)").font(.sCaptionStrong).foregroundStyle(Theme.gray)
-                            ForEach(Array(task.steps.enumerated()), id: \.offset) { index, step in
-                                Button {
-                                    if let pos = task.doneSteps.firstIndex(of: index) {
-                                        task.doneSteps.remove(at: pos)
-                                    } else {
-                                        task.doneSteps.append(index)
-                                    }
-                                } label: {
-                                    HStack(alignment: .top) {
-                                        Image(systemName: task.doneSteps.contains(index) ? "checkmark.square.fill" : "square")
-                                            .foregroundStyle(task.doneSteps.contains(index) ? Theme.accent : Theme.muted)
-                                        Text(step).strikethrough(task.doneSteps.contains(index))
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
+                        Chip(tint: Theme.gray, filled: false) {
+                            Image(systemName: "checklist").font(.system(size: 9))
+                            Text("\(task.doneSteps.count)/\(task.steps.count)")
                         }
                     }
-                    HStack {
-                        Button {
-                            Task { await planSteps() }
-                        } label: {
-                            if planning { ProgressView().controlSize(.small) } else {
-                                Label(task.steps.isEmpty ? "Plan steps with AI" : "Re-plan steps", systemImage: "sparkles")
-                            }
+                    ProjectChip(name: task.project)
+                    ForEach(task.tags.prefix(3), id: \.self) { TagChip(tag: $0) }
+                    if task.isPlanned(on: today), !task.isDone {
+                        Chip(tint: Theme.accentText) {
+                            Image(systemName: "sun.max").font(.system(size: 9))
+                            Text("Today")
                         }
-                        .disabled(planning)
-                        if let error { Text(error).font(.sCaption).foregroundStyle(Theme.danger).lineLimit(2) }
+                    }
+                    if showSource, task.origin == "document", let source = task.sourceTitle {
+                        HStack(spacing: 4) {
+                            Image(systemName: "doc.text").font(.system(size: 9))
+                            Text(source).lineLimit(1)
+                        }
+                        .font(.sMicro).foregroundStyle(Theme.muted)
+                        VerifiedBadge(verified: task.verified)
                     }
                 }
-                .padding(.leading, 32)
+            }
+
+            Spacer(minLength: 8)
+
+            if hovering || selected {
+                Button {
+                    task.plannedFor = task.isPlanned(on: today) ? nil : today
+                } label: {
+                    Image(systemName: task.isPlanned(on: today) ? "sun.max.fill" : "sun.max")
+                        .foregroundStyle(task.isPlanned(on: today) ? Theme.accentText : Theme.muted)
+                }
+                .buttonStyle(.plain)
+                .help(task.isPlanned(on: today) ? "Remove from today" : "Add to today")
+            }
+            TaskMenu(task: task) {
+                Image(systemName: "ellipsis").foregroundStyle(Theme.muted).frame(width: 22, height: 22)
             }
         }
-        .padding(.vertical, 6)
-    }
-
-    private func sourceLabel(_ source: String) -> String {
-        guard let page = task.sourcePage else { return source }
-        let unit = task.sourceUnit ?? "Page"
-        return "\(source) · \(unit) \(page)"
-    }
-
-    private func toggleDone() {
-        task.isDone.toggle()
-        task.completedAt = task.isDone ? Date() : nil
-        if task.isDone, task.plannedFor == nil { task.plannedFor = today }
-        Audit.log(context, kind: "task",
-                  detail: task.isDone ? "Completed “\(task.title)”" : "Reopened “\(task.title)”",
-                  space: task.space)
-    }
-
-    private func planSteps() async {
-        planning = true
-        error = nil
-        do {
-            task.steps = try await Assistant.planSteps(for: task)
-            task.doneSteps = []
-            expanded = true
-        } catch {
-            self.error = error.localizedDescription
+        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? Theme.soft2 : (hovering ? Theme.soft : .clear)))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture {
+            if let onOpen { onOpen() } else { showDetail = true }
         }
-        planning = false
+        .sheet(isPresented: $showDetail) {
+            TaskDetailView(task: task, onClose: { showDetail = false })
+                .frame(width: 480, height: 680)
+        }
+    }
+}
+
+/// Circle that ticks a task off; right-click for other statuses.
+struct StatusToggle: View {
+    @Bindable var task: TaskItem
+    @Environment(\.modelContext) private var context
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy) { TaskService.toggleDone(task, context: context) }
+        } label: {
+            ZStack {
+                Circle()
+                    .stroke(task.isDone ? Theme.accent : statusColor(task.status).opacity(task.status == .todo ? 0.7 : 1), lineWidth: 1.6)
+                    .background(Circle().fill(task.isDone ? Theme.accent : .clear))
+                    .frame(width: 18, height: 18)
+                if task.isDone {
+                    Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                } else if task.status == .doing {
+                    Circle().trim(from: 0, to: 0.5).fill(Theme.blue).frame(width: 10, height: 10).rotationEffect(.degrees(90))
+                } else if task.status == .blocked {
+                    Image(systemName: "minus").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.redText)
+                }
+            }
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(task.isDone ? "Mark as not done" : "Mark as done")
+        .contextMenu {
+            ForEach(TaskStatus.allCases) { s in
+                Button { TaskService.setStatus(task, s, context: context) } label: { Label(s.title, systemImage: s.icon) }
+            }
+        }
+    }
+}
+
+/// The "…" menu shared by rows and board cards.
+struct TaskMenu<LabelView: View>: View {
+    @Bindable var task: TaskItem
+    @ViewBuilder var label: LabelView
+    @Environment(\.modelContext) private var context
+
+    private var today: Date { Calendar.current.startOfDay(for: .now) }
+
+    var body: some View {
+        Menu {
+            Menu("Status") {
+                ForEach(TaskStatus.allCases) { s in
+                    Button { TaskService.setStatus(task, s, context: context) } label: {
+                        if task.status == s { Label(s.title, systemImage: "checkmark") } else { Text(s.title) }
+                    }
+                }
+            }
+            Menu("Priority") {
+                ForEach(Priority.allCases) { p in
+                    Button { task.priority = p } label: {
+                        if task.priority == p { Label(p.title, systemImage: "checkmark") } else { Text(p.title) }
+                    }
+                }
+            }
+            Menu("Difficulty") {
+                ForEach(Difficulty.allCases) { d in
+                    Button { task.difficulty = d } label: {
+                        if task.difficulty == d { Label(d.title, systemImage: "checkmark") } else { Text(d.title) }
+                    }
+                }
+            }
+            Menu("Due") {
+                Button("Today") { setDue(0) }
+                Button("Tomorrow") { setDue(1) }
+                Button("In a week") { setDue(7) }
+                if task.dueDate != nil { Button("Clear due date") { task.dueDate = nil; Reminders.cancel(task) } }
+            }
+            Divider()
+            if task.isPlanned(on: today) {
+                Button("Remove from today") { task.plannedFor = nil }
+            } else {
+                Button("Add to today") { task.plannedFor = today }
+            }
+            Button("Move to tomorrow") { task.plannedFor = Calendar.current.date(byAdding: .day, value: 1, to: today) }
+            Button("Duplicate") { TaskService.duplicate(task, context: context) }
+            Divider()
+            Button("Delete", role: .destructive) { TaskService.delete(task, context: context) }
+        } label: {
+            label
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func setDue(_ days: Int) {
+        task.dueDate = Calendar.current.date(byAdding: .day, value: days, to: today)
+        task.dueHasTime = false
+        Reminders.schedule(task)
     }
 }

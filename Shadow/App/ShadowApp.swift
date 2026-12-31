@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 @main
 struct ShadowApp: App {
@@ -7,6 +8,7 @@ struct ShadowApp: App {
 
     init() {
         FontLoader.registerBundledFonts()
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
     }
 
     var body: some Scene {
@@ -14,7 +16,10 @@ struct ShadowApp: App {
             LockGate(lock: lock) {
                 RootView()
                     .overlay(alignment: .bottomTrailing) { AISetupCard() }
-                    .task { await AIRuntime.shared.ensureReady() }
+                    .task {
+                        Updater.shared.checkInBackground()
+                        await AIRuntime.shared.ensureReady()
+                    }
             }
             .frame(minWidth: 1120, minHeight: 700)
             .font(.sBody)

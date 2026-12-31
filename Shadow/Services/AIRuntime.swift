@@ -225,7 +225,8 @@ final class Downloader: NSObject, URLSessionDownloadDelegate {
             return
         }
         // The temp file is deleted when this method returns, so move it first.
-        let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tgz")
+        let ext = downloadTask.originalRequest?.url?.pathExtension ?? ""
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + (ext.isEmpty ? "" : ".\(ext)"))
         do {
             try FileManager.default.moveItem(at: location, to: dest)
             continuation?.resume(returning: dest)

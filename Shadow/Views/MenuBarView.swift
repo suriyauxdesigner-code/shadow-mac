@@ -99,9 +99,9 @@ struct MenuBarView: View {
         guard !value.isEmpty else { return }
         switch kind {
         case .task:
-            let task = TaskItem(title: value, space: space, origin: "quick")
-            task.plannedFor = today
-            context.insert(task)
+            if let task = TaskService.makeTask(from: value, space: space, origin: "quick", context: context) {
+                task.plannedFor = today
+            }
             confirmation = "Task added to today"
         case .note:
             context.insert(Note(body: value, space: space))

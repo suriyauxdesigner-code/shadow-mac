@@ -26,7 +26,11 @@ struct TodayView: View {
 
     private var suggestions: [TaskItem] {
         allTasks.filter { $0.spaceRaw == space.rawValue && !$0.isDone && !$0.isPlanned(on: today) }
-            .sorted { $0.priority.rank < $1.priority.rank }
+            .sorted { a, b in
+                let ua = a.isOverdue || a.isDueToday, ub = b.isOverdue || b.isDueToday
+                if ua != ub { return ua }
+                return a.priority.rank < b.priority.rank
+            }
             .prefix(8).map { $0 }
     }
 
@@ -179,7 +183,7 @@ struct TodayView: View {
     // MARK: Plan
 
     private var planCard: some View {
-        Card("Plan your day", subtitle: "Type or paste your tasks, one per line. Bullets and numbers are fine.") {
+        Card("Plan your day", subtitle: "One task per line. Shortcuts work here too: !high *hard ~1h #tag +Project") {
             TextEditor(text: $planText)
                 .focused($planFocused)
                 .editorBox(minHeight: 96)
@@ -206,9 +210,9 @@ struct TodayView: View {
     private func addPlan() {
         let titles = Assistant.parsePlan(planText)
         for title in titles {
-            let task = TaskItem(title: title, space: space, origin: "plan")
-            task.plannedFor = today
-            context.insert(task)
+            if let task = TaskService.makeTask(from: title, space: space, origin: "plan", context: context) {
+                task.plannedFor = today
+            }
         }
         Audit.log(context, kind: "plan", detail: "Planned \(titles.count) task(s) for today", space: space)
         planText = ""
@@ -223,7 +227,6 @@ struct TodayView: View {
                 ProgressBar(value: Double(done) / Double(max(todaysTasks.count, 1)))
                 ForEach(todaysTasks) { task in
                     TaskRow(task: task)
-                    if task.id != todaysTasks.last?.id { Hairline() }
                 }
             }
         }
@@ -241,8 +244,12 @@ struct TodayView: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(task.title).font(.sBodyS).lineLimit(2)
-                            if let source = task.sourceTitle {
-                                Text(source).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
+                            HStack(spacing: 6) {
+                                PriorityBadge(priority: task.priority)
+                                DueChip(task: task)
+                                if let source = task.sourceTitle {
+                                    Text(source).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
+                                }
                             }
                         }
                         Spacer()

@@ -168,9 +168,10 @@ struct SectionLabel: View {
 
 func priorityColor(_ p: Priority) -> Color {
     switch p {
-    case .high: return Theme.redText
-    case .medium: return Theme.amber
-    case .low: return Theme.gray
+    case .urgent: return Theme.redText
+    case .high: return Theme.orange
+    case .medium: return Theme.blue
+    case .low: return Theme.muted
     }
 }
 
@@ -179,7 +180,7 @@ struct PriorityMarks: View {
     var priority: Priority
     var body: some View {
         HStack(spacing: 5) {
-            Text(String(repeating: "▲", count: 3 - priority.rank))
+            Text(String(repeating: "▲", count: max(1, 4 - priority.rank)))
                 .font(.system(size: 8))
                 .foregroundStyle(priorityColor(priority))
             Text(priority.title).font(.sCaption).foregroundStyle(Theme.gray)

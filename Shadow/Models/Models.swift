@@ -26,14 +26,84 @@ enum Space: String, CaseIterable, Identifiable, Codable {
 }
 
 enum Priority: String, CaseIterable, Identifiable, Codable {
-    case high, medium, low
+    case urgent, high, medium, low
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
     var rank: Int {
         switch self {
-        case .high: return 0
-        case .medium: return 1
-        case .low: return 2
+        case .urgent: return 0
+        case .high: return 1
+        case .medium: return 2
+        case .low: return 3
+        }
+    }
+    var icon: String {
+        switch self {
+        case .urgent: return "exclamationmark.2"
+        case .high: return "arrow.up"
+        case .medium: return "equal"
+        case .low: return "arrow.down"
+        }
+    }
+}
+
+enum TaskStatus: String, CaseIterable, Identifiable, Codable {
+    case todo, doing, blocked, done
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .todo: return "To do"
+        case .doing: return "In progress"
+        case .blocked: return "Blocked"
+        case .done: return "Done"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .todo: return "circle"
+        case .doing: return "circle.lefthalf.filled"
+        case .blocked: return "exclamationmark.octagon"
+        case .done: return "checkmark.circle.fill"
+        }
+    }
+}
+
+enum Difficulty: String, CaseIterable, Identifiable, Codable {
+    case easy, medium, hard
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var level: Int {
+        switch self {
+        case .easy: return 1
+        case .medium: return 2
+        case .hard: return 3
+        }
+    }
+}
+
+enum Recurrence: String, CaseIterable, Identifiable, Codable {
+    case none, daily, weekdays, weekly, monthly
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .none: return "Doesn’t repeat"
+        case .daily: return "Every day"
+        case .weekdays: return "Every weekday"
+        case .weekly: return "Every week"
+        case .monthly: return "Every month"
+        }
+    }
+}
+
+enum FeedbackStatus: String, CaseIterable, Identifiable, Codable {
+    case open, progress, resolved, wontfix
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .open: return "Open"
+        case .progress: return "In progress"
+        case .resolved: return "Resolved"
+        case .wontfix: return "Won’t fix"
         }
     }
 }
@@ -49,6 +119,7 @@ final class Note {
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
     var pinned: Bool = false
+    var project: String = ""
 
     init(title: String = "", body: String = "", space: Space) {
         self.title = title
@@ -142,6 +213,17 @@ final class TaskItem {
     var verified: Bool = false
     var steps: [String] = []
     var doneSteps: [Int] = []
+    // Added in v0.8 (defaults keep older data working)
+    var statusRaw: String = "todo"
+    var difficultyRaw: String = "medium"
+    var estimateMinutes: Int = 0
+    var dueDate: Date? = nil
+    var dueHasTime: Bool = false
+    var remind: Bool = true
+    var project: String = ""
+    var tags: [String] = []
+    var recurrenceRaw: String = "none"
+    var startedAt: Date? = nil
 
     init(title: String, space: Space, origin: String = "manual", priority: Priority = .medium) {
         self.title = title
@@ -159,6 +241,49 @@ final class TaskItem {
     func isPlanned(on day: Date) -> Bool {
         guard let plannedFor else { return false }
         return Calendar.current.isDate(plannedFor, inSameDayAs: day)
+    }
+
+    /// Status kept in step with isDone so older screens keep working.
+    var status: TaskStatus {
+        get {
+            if isDone { return .done }
+            let s = TaskStatus(rawValue: statusRaw) ?? .todo
+            return s == .done ? .todo : s
+        }
+        set {
+            statusRaw = newValue.rawValue
+            let done = newValue == .done
+            if done != isDone {
+                isDone = done
+                completedAt = done ? Date() : nil
+            }
+            if newValue == .doing, startedAt == nil { startedAt = Date() }
+        }
+    }
+
+    var difficulty: Difficulty {
+        get { Difficulty(rawValue: difficultyRaw) ?? .medium }
+        set { difficultyRaw = newValue.rawValue }
+    }
+
+    var recurrence: Recurrence {
+        get { Recurrence(rawValue: recurrenceRaw) ?? .none }
+        set { recurrenceRaw = newValue.rawValue }
+    }
+
+    var isOverdue: Bool {
+        guard !isDone, let dueDate else { return false }
+        if dueHasTime { return dueDate < Date() }
+        return Calendar.current.startOfDay(for: dueDate) < Calendar.current.startOfDay(for: Date())
+    }
+
+    var isDueToday: Bool {
+        guard let dueDate else { return false }
+        return Calendar.current.isDateInToday(dueDate)
+    }
+
+    var subtaskProgress: Double {
+        steps.isEmpty ? 0 : Double(doneSteps.count) / Double(steps.count)
     }
 }
 
@@ -210,6 +335,8 @@ final class Achievement {
     var date: Date = Date()
     var tag: String = "Win"
     var spaceRaw: String = Space.work.rawValue
+    var metric: String = ""
+    var project: String = ""
 
     init(title: String, details: String = "", tag: String = "Win", space: Space) {
         self.title = title
@@ -234,6 +361,9 @@ final class FeedbackEntry {
     var addressedAt: Date? = nil
     var response: String = ""
     var spaceRaw: String = Space.work.rawValue
+    var statusRaw: String = "open"
+    var priorityRaw: String = "medium"
+    var linkedTaskID: UUID? = nil
 
     init(screen: String, comment: String, fromWho: String, space: Space) {
         self.screen = screen
@@ -243,6 +373,28 @@ final class FeedbackEntry {
     }
 
     var space: Space { Space(rawValue: spaceRaw) ?? .work }
+
+    var status: FeedbackStatus {
+        get {
+            let s = FeedbackStatus(rawValue: statusRaw) ?? .open
+            if isAddressed && (s == .open || s == .progress) { return .resolved }
+            if !isAddressed && (s == .resolved || s == .wontfix) { return .open }
+            return s
+        }
+        set {
+            statusRaw = newValue.rawValue
+            let addressed = newValue == .resolved || newValue == .wontfix
+            if addressed != isAddressed {
+                isAddressed = addressed
+                addressedAt = addressed ? Date() : nil
+            }
+        }
+    }
+
+    var priority: Priority {
+        get { Priority(rawValue: priorityRaw) ?? .medium }
+        set { priorityRaw = newValue.rawValue }
+    }
 }
 
 // MARK: - AI analysis results (stored as JSON on the document)

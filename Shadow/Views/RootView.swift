@@ -138,6 +138,7 @@ struct SidebarView: View {
     @Binding var spaceRaw: String
     @State private var nav = AppNav.shared
     @State private var runtime = AIRuntime.shared
+    @State private var updater = Updater.shared
 
     @Query private var tasks: [TaskItem]
     @Query private var docs: [StoredDocument]
@@ -238,10 +239,40 @@ struct SidebarView: View {
                 .padding(.bottom, 16)
             }
 
-            aiStatus
-                .padding(.horizontal, 14)
-                .padding(.vertical, 14)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+            VStack(spacing: 10) {
+                switch updater.phase {
+                case .available(let version, _):
+                    Button {
+                        Task { await updater.installUpdate() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.accent)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Update to v\(version)").font(.sBodySStrong).foregroundStyle(Theme.ink)
+                                Text("Installs and reopens Shadow").font(.sCaption).foregroundStyle(Theme.muted)
+                            }
+                            Spacer()
+                        }
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.accentSoft))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                case .downloading(let f):
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Downloading update · \(Int(f * 100))%").font(.sCaption).foregroundStyle(Theme.gray)
+                        ProgressBar(value: f)
+                    }
+                case .installing:
+                    Text("Installing update…").font(.sCaption).foregroundStyle(Theme.gray)
+                default:
+                    EmptyView()
+                }
+                aiStatus
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
         }
         .background(Theme.bg)
     }

@@ -7,6 +7,7 @@ struct SettingsView: View {
             AISettingsTab().tabItem { Label("AI", systemImage: "sparkles") }
             PrivacySettingsTab().tabItem { Label("Privacy", systemImage: "lock") }
             DataSettingsTab().tabItem { Label("Backup & data", systemImage: "externaldrive") }
+            UpdatesSettingsTab().tabItem { Label("Updates", systemImage: "arrow.down.circle") }
         }
         .frame(width: 620, height: 460)
     }
@@ -170,5 +171,47 @@ struct DataSettingsTab: View {
         } catch {
             message = "Erase failed: \(error.localizedDescription)"
         }
+    }
+}
+
+
+struct UpdatesSettingsTab: View {
+    @State private var updater = Updater.shared
+
+    var body: some View {
+        Form {
+            Section("Shadow") {
+                LabeledContent("Installed version", value: appVersion)
+                if let checked = updater.lastChecked {
+                    LabeledContent("Last checked", value: checked.formatted(date: .abbreviated, time: .shortened))
+                }
+            }
+            Section("Updates") {
+                switch updater.phase {
+                case .idle:
+                    Button("Check for updates") { Task { await updater.check() } }
+                case .checking:
+                    HStack { ProgressView().controlSize(.small); Text("Checking GitHub…") }
+                case .upToDate:
+                    Label("You’re on the latest version.", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accentText)
+                    Button("Check again") { Task { await updater.check() } }
+                case .available(let version, let notes):
+                    Label("Version \(version) is available.", systemImage: "arrow.down.circle.fill").foregroundStyle(Theme.accentText)
+                    if !notes.isEmpty { Text(notes).font(.callout).foregroundStyle(Theme.gray) }
+                    Button("Install and reopen") { Task { await updater.installUpdate() } }
+                        .keyboardShortcut(.defaultAction)
+                case .downloading(let f):
+                    ProgressView(value: f) { Text("Downloading… \(Int(f * 100))%") }
+                case .installing:
+                    HStack { ProgressView().controlSize(.small); Text("Installing. Shadow will reopen by itself.") }
+                case .failed(let message):
+                    Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.redText)
+                    Button("Try again") { Task { await updater.check() } }
+                }
+                Text("Shadow checks for a new version when it opens. Updates replace only the app; your notes, tasks and documents stay where they are.")
+                    .font(.callout).foregroundStyle(Theme.gray)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
