@@ -227,7 +227,9 @@ private struct DictationHUD: View {
 
     private var subtitle: String {
         switch dictation.phase {
-        case .listening: return DictationController.holdToTalk ? "Release the shortcut to finish · Esc cancels" : "Press the shortcut again to finish · Esc cancels"
+        case .listening:
+            if !dictation.liveText.isEmpty { return "…" + String(dictation.liveText.suffix(90)) }
+            return DictationController.holdToTalk ? "Release the shortcut to finish · Esc cancels" : "Press the shortcut again to finish · Esc cancels"
         case .transcribing, .polishing: return "On this Mac, nothing is sent online"
         case .done(let text): return text
         case .failed(let message): return message

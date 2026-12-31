@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import ApplicationServices
 import CoreAudio
 import SwiftData
 import UserNotifications
@@ -28,13 +29,77 @@ enum MicUsage {
             let pid = pid_t(Int32(bitPattern: uint32(id, kAudioProcessPropertyPID)))
             if pid == me || pid <= 0 { continue }
             let bundle = string(id, kAudioProcessPropertyBundleID) ?? ""
-            let app = NSRunningApplication(processIdentifier: pid)
-            let name = app?.localizedName ?? bundle
-            let bid = app?.bundleIdentifier ?? bundle
-            if bid.hasPrefix("com.apple.") && !bid.contains("FaceTime") { continue }
-            users.append(User(pid: pid, bundleID: bid, name: name))
+            // Browsers capture the mic in helper processes (Chrome "Helper", Safari's WebKit GPU process…).
+            // Walk up to the app that owns the helper so Google Meet in Chrome/Safari/Arc/Edge is recognised.
+            guard let owner = owningApp(pid: pid, bundle: bundle) else { continue }
+            let bid = owner.bundleIdentifier ?? bundle
+            if bid.hasPrefix("com.apple.") && !bid.contains("FaceTime") && bid != "com.apple.Safari" { continue }
+            if owner.processIdentifier == me { continue }
+            var name = owner.localizedName ?? bundle
+            if let title = windowTitle(owner.processIdentifier)?.lowercased() {
+                if title.contains("meet") && (title.contains("google") || title.hasPrefix("meet")) { name = "Google Meet" }
+                else if title.contains("zoom") { name = "Zoom" }
+                else if title.contains("teams") { name = "Teams" }
+            }
+            if !users.contains(where: { $0.pid == owner.processIdentifier }) {
+                users.append(User(pid: owner.processIdentifier, bundleID: bid, name: name))
+            }
         }
         return users
+    }
+
+    /// The regular app behind a (helper) process.
+    static func owningApp(pid: pid_t, bundle: String) -> NSRunningApplication? {
+        var current = pid
+        for _ in 0..<6 {
+            if let app = NSRunningApplication(processIdentifier: current), app.activationPolicy == .regular { return app }
+            let parent = parentPID(current)
+            if parent <= 1 { break }
+            current = parent
+        }
+        // Helpers launched by launchd: match by bundle prefix (com.google.Chrome.helper → com.google.Chrome).
+        var base = bundle
+        if let r = base.range(of: ".helper", options: .caseInsensitive) { base = String(base[..<r.lowerBound]) }
+        if base.hasPrefix("com.apple.WebKit") { base = "com.apple.Safari" }
+        if base.hasPrefix("org.mozilla") { base = "org.mozilla.firefox" }
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: base).first { return app }
+        // WebKit apps other than Safari (e.g. a web view in another app): use the frontmost regular app.
+        if bundle.hasPrefix("com.apple.WebKit"), let front = NSWorkspace.shared.frontmostApplication { return front }
+        return NSRunningApplication(processIdentifier: pid)
+    }
+
+    private static func parentPID(_ pid: pid_t) -> pid_t {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return 0 }
+        return info.kp_eproc.e_ppid
+    }
+
+    /// A meeting name from the call window, e.g. "Meet – Weekly sync – Google Chrome" → "Weekly sync".
+    static func meetingTitle(_ pid: pid_t) -> String? {
+        guard var t = windowTitle(pid) else { return nil }
+        for junk in [" - Google Chrome", " – Google Chrome", " - Microsoft Edge", " — Arc", " - Brave", " – Brave", "Meet - ", "Meet – ", "Meet: "] {
+            t = t.replacingOccurrences(of: junk, with: "")
+        }
+        t = t.trimmingCharacters(in: .whitespaces)
+        let lower = t.lowercased()
+        if t.isEmpty || lower == "meet" || lower == "google meet" || lower.hasPrefix("zoom") || t.count > 80 { return nil }
+        // Meet codes like abc-defg-hij aren't useful names.
+        if t.range(of: "^[a-z]{3}-[a-z]{4}-[a-z]{3}$", options: .regularExpression) != nil { return nil }
+        return t
+    }
+
+    /// Title of the app's front window (e.g. "Meet – Weekly sync"), via Accessibility when allowed.
+    static func windowTitle(_ pid: pid_t) -> String? {
+        guard AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        var win: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &win) == .success, let win,
+              CFGetTypeID(win) == AXUIElementGetTypeID() else { return nil }
+        var title: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(win as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success else { return nil }
+        return title as? String
     }
 
     private static func uint32(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32 {
@@ -65,6 +130,11 @@ enum MicUsage {
         "Cisco-Systems.Spark": "Webex",
         "com.hnc.Discord": "Discord",
         "com.google.Chrome": "Google Meet (Chrome)",
+        "com.google.Chrome.beta": "Google Meet (Chrome)",
+        "com.google.Chrome.canary": "Google Meet (Chrome)",
+        "com.vivaldi.Vivaldi": "Vivaldi",
+        "com.operasoftware.Opera": "Opera",
+        "com.openai.chat": "ChatGPT",
         "com.apple.Safari": "Safari",
         "company.thebrowser.Browser": "Arc",
         "com.microsoft.edgemac": "Edge",
@@ -149,7 +219,7 @@ final class MeetingRecorder {
         }
 
         guard Self.detectEnabled else { return }
-        let candidates = users.filter { Self.anyApp || MicUsage.knownCallApps[$0.bundleID] != nil }
+        let candidates = users.filter { Self.anyApp || $0.name == "Google Meet" || MicUsage.knownCallApps[$0.bundleID] != nil }
         dismissedPIDs = dismissedPIDs.intersection(Set(users.map(\.pid)))
         guard let user = candidates.first(where: { !dismissedPIDs.contains($0.pid) }) else {
             if detectedApp != nil { detectedApp = nil; FloatingPanels.shared.hideMeetingPrompt() }
@@ -160,7 +230,7 @@ final class MeetingRecorder {
         if Self.autoStart {
             Task { await start(appName: user.name, bundleID: user.bundleID, auto: true) }
         } else {
-            FloatingPanels.shared.showMeetingPrompt(appName: MicUsage.knownCallApps[user.bundleID] ?? user.name)
+            FloatingPanels.shared.showMeetingPrompt(appName: user.name == "Google Meet" ? "Google Meet" : (MicUsage.knownCallApps[user.bundleID] ?? user.name))
             Notifier.post(title: "\(user.name) is using your mic", body: "Want Shadow to take notes? Open the prompt at the top of your screen.")
         }
     }
@@ -174,7 +244,8 @@ final class MeetingRecorder {
     func acceptDetection(video: Bool? = nil) {
         guard let d = detectedApp else { return }
         FloatingPanels.shared.hideMeetingPrompt()
-        Task { await start(appName: d.name, bundleID: d.bundleID, auto: true, video: video) }
+        let title = MicUsage.meetingTitle(d.pid)
+        Task { await start(appName: d.name, bundleID: d.bundleID, auto: true, title: title, video: video) }
     }
 
     // MARK: Controls while recording

@@ -150,6 +150,26 @@ enum TextInserter {
         return true
     }
 
+    /// Types text straight into the front app (no clipboard), in small pieces.
+    static func type(_ text: String) {
+        guard isTrusted, !text.isEmpty else { return }
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let units = Array(text.utf16)
+        var i = 0
+        while i < units.count {
+            var end = min(i + 18, units.count)
+            // Don't split a surrogate pair.
+            if end < units.count, UTF16.isLeadSurrogate(units[end - 1]) { end -= 1 }
+            var chunk = Array(units[i..<end])
+            for down in [true, false] {
+                let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+                e?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                e?.post(tap: .cghidEventTap)
+            }
+            i = end
+        }
+    }
+
     /// Copies the current selection in the front app (⌘C) and returns it.
     static func copySelection() async -> String? {
         guard isTrusted else { return nil }

@@ -1,9 +1,10 @@
 import SwiftUI
 import SwiftData
+import AppKit
 
 enum SidebarItem: String, Hashable, CaseIterable {
     case today, inbox, tasks, planner, meetings, library, notes
-    case decisions, ask, designCheck
+    case decisions, ask
     case feedback, wins, tools, dictation, screenshots, evidence
     case settings
 
@@ -18,7 +19,6 @@ enum SidebarItem: String, Hashable, CaseIterable {
         case .notes: return "Notes"
         case .decisions: return "Decisions"
         case .ask: return "Ask"
-        case .designCheck: return "PRD vs design"
         case .feedback: return "Feedback tracker"
         case .wins: return "Achievements"
         case .tools: return "Writing tools"
@@ -40,7 +40,6 @@ enum SidebarItem: String, Hashable, CaseIterable {
         case .notes: return "note.text"
         case .decisions: return "signpost.right.and.left"
         case .ask: return "sparkle.magnifyingglass"
-        case .designCheck: return "rectangle.on.rectangle.angled"
         case .feedback: return "bubble.left.and.text.bubble.right"
         case .wins: return "trophy"
         case .tools: return "wand.and.stars"
@@ -53,7 +52,7 @@ enum SidebarItem: String, Hashable, CaseIterable {
 
     static let main: [SidebarItem] = [.today, .inbox, .decisions, .meetings, .library, .ask]
     static let work: [SidebarItem] = [.tasks, .planner, .notes]
-    static let toolItems: [SidebarItem] = [.tools, .dictation, .screenshots, .designCheck, .feedback, .wins, .evidence]
+    static let toolItems: [SidebarItem] = [.tools, .dictation, .screenshots, .feedback, .wins, .evidence]
 }
 
 enum PendingAction: Equatable {
@@ -135,7 +134,6 @@ struct RootView: View {
         case .meetings: MeetingsView(space: space)
         case .decisions: DecisionsView(space: space)
         case .ask: AskView(space: space)
-        case .designCheck: DesignCheckView(space: space)
         case .dictation: DictationView()
         case .screenshots: ScreenshotInboxView(space: space)
         case .settings: SettingsView()
@@ -247,7 +245,6 @@ struct SidebarView: View {
                             navRow(.tools)
                             navRow(.dictation)
                             navRow(.screenshots, count: inboxShots, alert: inboxShots > 0)
-                            navRow(.designCheck)
                             navRow(.feedback, count: openFeedback, alert: openFeedback > 0)
                             navRow(.wins)
                             navRow(.evidence)
@@ -452,6 +449,8 @@ struct TopBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            AppearanceButton()
 
             Button { showActivity.toggle() } label: {
                 Image(systemName: "bell")
@@ -658,5 +657,42 @@ struct NavActions: ViewModifier {
 extension View {
     func navActions(_ action: PendingAction? = nil, perform: @escaping () -> Void = {}, seed: ((String) -> Void)? = nil) -> some View {
         modifier(NavActions(action: action, perform: perform, seed: seed))
+    }
+}
+
+
+/// Light / dark button in the top bar. "System" (follow macOS) lives in Settings → General.
+enum AppAppearance {
+    static var mode: String { UserDefaults.standard.string(forKey: "appearance") ?? "system" }
+
+    @MainActor
+    static func apply(_ mode: String? = nil) {
+        switch mode ?? Self.mode {
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        default: NSApp.appearance = nil
+        }
+    }
+
+    @MainActor
+    static var isDark: Bool {
+        (NSApp.appearance ?? NSApp.effectiveAppearance).bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+}
+
+struct AppearanceButton: View {
+    @AppStorage("appearance") private var mode = "system"
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button {
+            let next = scheme == .dark ? "light" : "dark"
+            withAnimation(.easeInOut(duration: 0.2)) { mode = next }
+            AppAppearance.apply(next)
+        } label: {
+            Image(systemName: scheme == .dark ? "sun.max" : "moon")
+        }
+        .buttonStyle(IconButtonStyle())
+        .help(scheme == .dark ? "Switch to light mode" : "Switch to dark mode")
     }
 }

@@ -47,6 +47,16 @@ final class DictationController {
     private var noteTarget: ((String) -> Void)?
     var container: ModelContainer?
 
+    // Live ("type as I speak")
+    private(set) var liveText = ""
+    private var liveActive = false
+    private var liveTimer: Timer?
+    private var liveSamples: [Float] = []
+    private var liveBusy = false
+    private var typed = ""
+    static var live: Bool { UserDefaults.standard.object(forKey: "dictationLive") as? Bool ?? true }
+    static var tidyAfter: Bool { UserDefaults.standard.object(forKey: "dictationTidyAfter") as? Bool ?? true }
+
     var isListening: Bool {
         switch phase {
         case .listening: return true
@@ -132,6 +142,8 @@ final class DictationController {
     }
 
     func cancel() {
+        liveTimer?.invalidate()
+        liveActive = false
         recorder?.stop()
         recorder = nil
         levelTimer?.invalidate()
@@ -164,6 +176,17 @@ final class DictationController {
             recorder = rec
             startedAt = Date()
             phase = .listening(rewrite: rewrite)
+            liveText = ""
+            typed = ""
+            liveSamples = []
+            liveActive = !rewrite && noteTarget == nil && Self.live
+            if liveActive {
+                rec.fileSink?.keepLive = true
+                liveTimer?.invalidate()
+                liveTimer = Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { _ in
+                    MainActor.assumeIsolated { DictationController.shared.liveTick() }
+                }
+            }
             if noteTarget == nil { FloatingPanels.shared.showDictationHUD() }
             levelTimer?.invalidate()
             levelTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in
@@ -180,7 +203,95 @@ final class DictationController {
         }
     }
 
+    // MARK: Live typing
+
+    private func liveTick() {
+        guard liveActive, let rec = recorder else { return }
+        liveSamples.append(contentsOf: rec.fileSink?.takeLive() ?? [])
+        guard SpeechEngine.shared.isReady, !liveBusy, liveSamples.count > 16000 * 3 / 2 else { return }
+        liveBusy = true
+        let samples = liveSamples
+        Task {
+            defer { liveBusy = false }
+            guard liveActive, let segs = try? await SpeechEngine.shared.transcribe(samples: samples), !segs.isEmpty else { return }
+            let total = Double(samples.count) / 16000
+            let pause = Self.rms(Array(samples.suffix(12800))) < 0.006
+            // Phrases that ended a while ago won't change any more: type them now.
+            var stable = segs.filter { $0.end < total - 1.4 }
+            if pause { stable = segs }
+            if stable.count == segs.count && !pause, stable.count > 0 { stable.removeLast() }
+            if let last = stable.last {
+                commit(stable.map(\.text).joined(separator: " "))
+                let cut = min(samples.count, Int(last.end * 16000))
+                liveSamples.removeFirst(min(cut, liveSamples.count))
+            }
+            let pending = segs.filter { s in !stable.contains { $0.start == s.start } }.map(\.text).joined(separator: " ")
+            liveText = (typed.suffix(60) + (pending.isEmpty ? "" : " " + pending)).trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    private func commit(_ raw: String) {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let words = (try? container?.mainContext.fetch(FetchDescriptor<VocabWord>())) ?? []
+        text = Self.applyVocabulary(text, words: words)
+        if typed.isEmpty { text = text.prefix(1).uppercased() + text.dropFirst() }
+        let chunk = (typed.isEmpty || typed.hasSuffix(" ") ? "" : " ") + text
+        TextInserter.type(chunk)
+        typed += chunk
+    }
+
+    private static func rms(_ s: [Float]) -> Float {
+        guard !s.isEmpty else { return 0 }
+        var sum: Float = 0
+        for v in s { sum += v * v }
+        return sqrt(sum / Float(s.count))
+    }
+
+    private func finishLive() {
+        guard let recorder else { return }
+        liveTimer?.invalidate()
+        liveSamples.append(contentsOf: recorder.fileSink?.takeLive() ?? [])
+        recorder.stop()
+        self.recorder = nil
+        levelTimer?.invalidate()
+        HotKeyCenter.shared.unregister(.cancel)
+        let seconds = Date().timeIntervalSince(startedAt ?? Date())
+        phase = .transcribing
+        Task {
+            while liveBusy { try? await Task.sleep(for: .milliseconds(100)) }
+            liveActive = false
+            if liveSamples.count > 8000, let segs = try? await SpeechEngine.shared.transcribe(samples: liveSamples) {
+                commit(segs.map(\.text).joined(separator: " "))
+            }
+            liveSamples = []
+            var output = typed
+            if !typed.isEmpty && Self.style != .asSpoken && Self.tidyAfter {
+                phase = .polishing
+                let system = Self.style == .polished ? Prompts.formalDictationSystem : Prompts.dictationSystem
+                if let polished = try? await AISettings.fast.chat(system: system, user: typed, json: false, numCtx: 4096),
+                   !polished.isEmpty, polished != typed.trimmingCharacters(in: .whitespaces) {
+                    let words = (try? container?.mainContext.fetch(FetchDescriptor<VocabWord>())) ?? []
+                    let fixed = Self.applyVocabulary(polished, words: words)
+                    TextInserter.selectBackward(typed.count)
+                    try? await Task.sleep(for: .milliseconds(80))
+                    TextInserter.insert(fixed)
+                    output = fixed
+                }
+            }
+            phase = output.isEmpty ? .failed("Didn’t catch anything. Try again a little closer to the mic.") : .done(output)
+            if !output.isEmpty, let context = container?.mainContext {
+                context.insert(DictationEntry(text: output, raw: typed, mode: "dictate", appName: targetApp, seconds: seconds))
+                try? context.save()
+            }
+            liveText = ""
+            typed = ""
+            scheduleHide()
+        }
+    }
+
     private func finish() {
+        if liveActive, case .listening = phase { finishLive(); return }
         guard case .listening(let rewrite) = phase, let recorder else { return }
         recorder.stop()
         self.recorder = nil

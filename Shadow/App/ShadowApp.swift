@@ -91,10 +91,12 @@ enum Startup {
     static func run() async {
         guard !done else { return }
         done = true
+        AppAppearance.apply()
         let container = Persistence.container
         MeetingRecorder.shared.startMonitoring(container: container)
         DictationController.shared.container = container
         DictationController.shared.registerShortcuts()
+        WritingAssistant.shared.start()
         await numberDecisions(container.mainContext)
         await DemoSeeder.shared.seedIfNeeded()
         FigmaHelper.shared.start(container: container)

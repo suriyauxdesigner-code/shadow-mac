@@ -12,7 +12,7 @@ struct SettingsView: View {
             case .ai: return "Local AI"
             case .speech: return "Speech"
             case .meetings: return "Meetings"
-            case .dictation: return "Dictation"
+            case .dictation: return "Dictation & writing"
             case .capture: return "Quick capture"
             case .figma: return "Figma helper"
             case .privacy: return "Privacy & accuracy"
@@ -72,7 +72,9 @@ struct SettingsView: View {
                     case .ai: AISettingsSection()
                     case .speech: SpeechSettings()
                     case .meetings: MeetingSettings()
-                    case .dictation: DictationSettings()
+                    case .dictation:
+                        DictationSettings()
+                        AssistantSettings()
                     case .capture: CaptureSettings()
                     case .figma: FigmaSettings()
                     case .privacy: PrivacySettings()
@@ -108,6 +110,7 @@ struct SettingsGroup<Content: View>: View {
 }
 
 private struct GeneralSettings: View {
+    @AppStorage("appearance") private var appearance = "system"
     @AppStorage("currentSpace") private var spaceRaw = Space.work.rawValue
     @State private var launch = LaunchAtLogin.isOn
     @AppStorage("plannerStart") private var dayStart = 9
@@ -115,6 +118,11 @@ private struct GeneralSettings: View {
 
     var body: some View {
         SettingsGroup {
+            SettingRow(title: "Appearance", detail: "The moon / sun button in the top bar switches quickly.") {
+                PillTabs(options: ["system", "light", "dark"], selection: Binding(get: { appearance }, set: { appearance = $0; AppAppearance.apply($0) }),
+                         title: { $0 == "system" ? "Match Mac" : $0.capitalized })
+            }
+            Hairline()
             SettingRow(title: "Current space", detail: "Work, Personal and Study never mix. Work summaries never include the others.") {
                 PillTabs(options: Space.allCases, selection: Binding(get: { Space(rawValue: spaceRaw) ?? .work }, set: { spaceRaw = $0.rawValue }), title: { $0.title })
             }
@@ -368,10 +376,33 @@ private struct MeetingSettings: View {
     }
 }
 
+private struct AssistantSettings: View {
+    @AppStorage("assistEnabled") private var assist = true
+    @AppStorage("assistLive") private var assistLive = true
+    @AppStorage("assistSkip") private var skip = ""
+
+    var body: some View {
+        SettingsGroup(title: "Writing assistant") {
+            SettingSwitchRow(title: "Writing assistant in every app", detail: "A small Shadow dot appears on any text field you click into. Click it for grammar fixes, rephrasing, tone and length. Text is checked on this Mac only; password fields are never read.", isOn: $assist)
+            Hairline()
+            SettingSwitchRow(title: "Check grammar while I type", detail: "Checks a moment after you pause and shows how many fixes it has.", isOn: $assistLive)
+            Hairline()
+            SettingRow(title: "Skip these apps", detail: "App names, separated by commas. Terminal, Xcode and password managers are always skipped.") {
+                TextField("e.g. Messages, WhatsApp", text: $skip).textFieldStyle(.shadow).frame(width: 240)
+            }
+        }
+    }
+}
+
 private struct DictationSettings: View {
     @AppStorage("dictationEnabled") private var enabled = true
     @AppStorage("dictationHold") private var hold = false
     @AppStorage("writingBarAfterDictation") private var bar = true
+    @AppStorage("dictationLive") private var live = true
+    @AppStorage("dictationTidyAfter") private var tidy = true
+    @AppStorage("assistEnabled") private var assist = true
+    @AppStorage("assistLive") private var assistLive = true
+    @AppStorage("assistSkip") private var skip = ""
 
     var body: some View {
         SettingsGroup {
@@ -386,7 +417,11 @@ private struct DictationSettings: View {
                 ShortcutRecorder(action: .writingBar, fallback: .writingDefault)
             }
             Hairline()
-            SettingSwitchRow(title: "Show the writing bar after dictating", detail: "A small bar appears next to what you dictated, so you can fix or reword it in one click.", isOn: $bar)
+            SettingSwitchRow(title: "Type as I speak", detail: "Words go into the app while you talk instead of all at the end.", isOn: $live)
+            Hairline()
+            SettingSwitchRow(title: "Tidy into proper sentences when I stop", detail: "After you finish, Shadow replaces what it typed with a cleaned-up version (uses your style below).", isOn: $tidy)
+            Hairline()
+            SettingSwitchRow(title: "Show the writing bar after dictating", detail: "Only when “Type as I speak” is off.", isOn: $bar)
             Hairline()
             SettingRow(title: "Key behaviour") {
                 PillTabs(options: [false, true], selection: $hold, title: { $0 ? "Hold to talk" : "Press to toggle" })

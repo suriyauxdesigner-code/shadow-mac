@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ApplicationServices
 
 enum WritingAction: String, CaseIterable, Identifiable {
     case grammar, rephrase, shorter, longer, professional, friendly, confident, concise, casual, summarize
@@ -62,7 +63,7 @@ final class WritingBar {
     static let shared = WritingBar()
     static var afterDictation: Bool { UserDefaults.standard.object(forKey: "writingBarAfterDictation") as? Bool ?? true }
 
-    enum Source { case inserted, selection }
+    enum Source: Equatable { case inserted, selection, range(NSRange) }
 
     var original = ""
     var result = ""
@@ -76,6 +77,7 @@ final class WritingBar {
     private var hideTask: Task<Void, Never>?
     private var runTask: Task<Void, Never>?
     private var anchor: NSPoint = .zero
+    private var targetElement: AXUIElement?
     private(set) var hovering = false
 
     func setHovering(_ value: Bool) {
@@ -88,6 +90,14 @@ final class WritingBar {
         reset(text, source: .inserted)
         present()
         scheduleHide(after: 9)
+    }
+
+    /// From the writing assistant: rewrite part of a field, then put it back in place.
+    func showForRange(_ text: String, range: NSRange, element: AXUIElement, action: WritingAction) {
+        reset(text, source: .range(range))
+        targetElement = element
+        present()
+        run(action)
     }
 
     func showForSelection() async {
@@ -135,6 +145,7 @@ final class WritingBar {
     func replace() {
         guard !result.isEmpty else { return }
         if source == .inserted { TextInserter.selectBackward(original.count) }
+        if case .range(let r) = source, let el = targetElement { WritingAssistant.select(el, r) }
         let new = result
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             TextInserter.insert(new)
