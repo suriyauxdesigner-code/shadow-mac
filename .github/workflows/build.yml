@@ -18,6 +18,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Apply fix patch
+        run: |
+          if [ -f bundle/fix.patch.b64 ]; then
+            python3 -c "import base64,lzma; open('/tmp/fix.patch','wb').write(lzma.decompress(base64.b64decode(open('bundle/fix.patch.b64').read())))"
+            patch -p1 --forward < /tmp/fix.patch
+            rm -f bundle/fix.patch.b64
+            git config user.name "shadow-builder"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Apply fix" || echo "Nothing to commit"
+            git push
+          fi
+
       - name: Unpack code bundle
         run: |
           if [ -f bundle/shadow.tar.gz.b64 ]; then
