@@ -465,7 +465,7 @@ struct DecisionBoard: View {
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(list) { d in
-                        BoardCard(decision: d)
+                        DecisionBoardCard(decision: d)
                             .onTapGesture { open(d.id) }
                             .draggable("decision:\(d.id.uuidString)")
                     }
@@ -489,7 +489,7 @@ struct DecisionBoard: View {
     }
 }
 
-private struct BoardCard: View {
+private struct DecisionBoardCard: View {
     let decision: Decision
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

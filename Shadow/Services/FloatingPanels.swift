@@ -193,9 +193,10 @@ private struct DictationHUD: View {
         switch dictation.phase {
         case .listening:
             TimelineView(.animation(minimumInterval: 1 / 24)) { ctx in
-                let pulse = (sin(ctx.date.timeIntervalSinceReferenceDate * 5) + 1) / 2
+                let pulse: CGFloat = CGFloat((sin(ctx.date.timeIntervalSinceReferenceDate * 5) + 1) / 2)
+                let ring: CGFloat = 22 + CGFloat(dictation.level) * 14 + pulse * 4
                 ZStack {
-                    Circle().fill(Theme.red.opacity(0.18)).frame(width: 22 + CGFloat(dictation.level) * 14 + pulse * 4)
+                    Circle().fill(Theme.red.opacity(0.18)).frame(width: ring)
                     Circle().fill(Theme.red).frame(width: 10, height: 10)
                 }
                 .frame(width: 34, height: 34).background(Circle().fill(Theme.redSoft))
