@@ -71,7 +71,7 @@ enum TaskService {
         Reminders.schedule(copy)
     }
 
-    static func nextDate(after date: Date, rule: Recurrence) -> Date? {
+    nonisolated static func nextDate(after date: Date, rule: Recurrence) -> Date? {
         let cal = Calendar.current
         switch rule {
         case .none: return nil
@@ -99,7 +99,7 @@ enum TaskService {
 
     static let quickAddHint = "Shortcuts: !urgent !high !low · *easy *hard · ~30m ~2h · #tag · +Project · ^today ^tomorrow ^fri"
 
-    static func parse(_ text: String) -> Parsed {
+    nonisolated static func parse(_ text: String) -> Parsed {
         var words: [String] = []
         var result = Parsed(title: "")
         var projectWords: [String] = []
@@ -156,7 +156,7 @@ enum TaskService {
         return task
     }
 
-    static func estimateMinutes(_ s: String) -> Int? {
+    nonisolated static func estimateMinutes(_ s: String) -> Int? {
         let digits = s.prefix { $0.isNumber || $0 == "." }
         guard let value = Double(digits), value > 0 else { return nil }
         let unit = s.dropFirst(digits.count)
@@ -168,7 +168,7 @@ enum TaskService {
         }
     }
 
-    static func dueDate(_ s: String) -> Date? {
+    nonisolated static func dueDate(_ s: String) -> Date? {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         switch s {
@@ -189,7 +189,7 @@ enum TaskService {
         return f.date(from: s)
     }
 
-    static func formatEstimate(_ minutes: Int) -> String {
+    nonisolated static func formatEstimate(_ minutes: Int) -> String {
         guard minutes > 0 else { return "" }
         if minutes >= 8 * 60, minutes % (8 * 60) == 0 { return "\(minutes / (8 * 60))d" }
         let h = minutes / 60, m = minutes % 60
@@ -202,6 +202,7 @@ enum TaskService {
 
 // MARK: - Reminders (Mac notifications)
 
+@MainActor
 enum Reminders {
     static func requestPermission() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
