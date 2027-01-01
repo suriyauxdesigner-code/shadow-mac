@@ -11,13 +11,22 @@ final class MenuBarStatus {
     private(set) var needsYou = 0
     private(set) var processing = false
     private(set) var problem = false
+    /// Bumped every 30 s so the recording minutes in the menu bar icon move on.
+    private(set) var clock = 0
     private var timer: Timer?
+    private var clockTimer: Timer?
 
     func start() {
         refresh()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
             MainActor.assumeIsolated { MenuBarStatus.shared.refresh() }
+        }
+        clockTimer?.invalidate()
+        clockTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                if MeetingRecorder.shared.isRecording { MenuBarStatus.shared.clock &+= 1 }
+            }
         }
     }
 
@@ -41,9 +50,14 @@ struct MenuBarLabel: View {
 
     var body: some View {
         if recorder.isRecording, let start = recorder.startedAt {
+            // No live timer here: a menu bar icon is redrawn as an image, and a ticking timer made
+            // macOS redraw it non-stop (89% CPU, memory growing by gigabytes) until Shadow froze.
+            // Whole minutes, refreshed twice a minute, are enough at a glance.
+            let _ = status.clock
+            let minutes = max(0, Int(Date().timeIntervalSince(start) / 60))
             HStack(spacing: 4) {
                 Image(systemName: recorder.isPaused ? "pause.circle" : "record.circle")
-                Text(start, style: .timer).monospacedDigit()
+                Text(minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m")
             }
         } else if status.processing {
             Image(systemName: "ellipsis.circle")
