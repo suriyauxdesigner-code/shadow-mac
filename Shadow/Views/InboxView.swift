@@ -78,7 +78,7 @@ struct InboxView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Text("Inbox").font(.sDisplay)
                 let unread = items.filter { !read.contains($0.id) }.count
                 Text("\(unread) unread").font(.sCaption).foregroundStyle(Theme.muted)
@@ -96,9 +96,9 @@ struct InboxView: View {
                     Rectangle().fill(Theme.line).frame(width: 1)
                     detail.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .background(RoundedRectangle(cornerRadius: 18).fill(Theme.card))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .background(RoundedRectangle(cornerRadius: 16).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
                 .padding(.horizontal, 28).padding(.bottom, 24)
             }
         }
@@ -144,7 +144,7 @@ struct InboxView: View {
         let isSel = selected?.id == item.id
         return HStack(alignment: .top, spacing: 12) {
             icon(item.kind)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(item.title).font(read.contains(item.id) ? .sBodyS : .sBodySStrong).foregroundStyle(Theme.ink)
                     Spacer()
@@ -153,7 +153,7 @@ struct InboxView: View {
                 Text(item.detail).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(2)
             }
         }
-        .padding(14)
+        .padding(16)
         .background(isSel ? Theme.soft : Color.clear)
         .contentShape(Rectangle())
     }
@@ -186,7 +186,7 @@ struct InboxView: View {
                     decisionsTable(item)
                     actions(item)
                 }
-                .padding(28)
+                .padding(32)
             }
         } else {
             EmptyState(icon: "tray", title: "Nothing selected", message: "Pick an item on the left.")
@@ -216,7 +216,7 @@ struct InboxView: View {
     private func decisionsTable(_ item: InboxItem) -> some View {
         VStack(spacing: 0) {
             if let first = item.decisions.first, item.kind == .captured {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Text("Me").font(.sMicro).foregroundStyle(.white).frame(width: 24, height: 24).background(RoundedRectangle(cornerRadius: 6).fill(Theme.inv))
                     Text(first.capturedFrom).font(.sBodySStrong)
                     Spacer()
@@ -225,7 +225,7 @@ struct InboxView: View {
                 .padding(12).background(Theme.soft)
             }
             ForEach(item.decisions) { d in
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     DecisionStatusIcon(status: d.status)
                     MonoID(text: d.displayID)
                     Text(d.displayTitle).font(.sBodyS).lineLimit(1)
@@ -240,9 +240,9 @@ struct InboxView: View {
                 .overlay(alignment: .top) { Hairline() }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     @ViewBuilder private func actions(_ item: InboxItem) -> some View {

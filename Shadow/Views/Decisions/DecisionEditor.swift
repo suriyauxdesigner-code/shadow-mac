@@ -66,7 +66,7 @@ struct DecisionEditor: View {
                         field("Type") { TextField("Product, Design, Technical…", text: $kind).textFieldStyle(.shadow) }
                     }
                     field("Options that were not chosen") {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             ForEach(alternatives) { a in
                                 HStack {
                                     Image(systemName: "circle.dotted").font(.system(size: 10)).foregroundStyle(Theme.muted)
@@ -102,7 +102,7 @@ struct DecisionEditor: View {
     }
 
     private func field<C: View>(_ label: String, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             FieldCaption(text: label)
             content()
         }
@@ -110,7 +110,7 @@ struct DecisionEditor: View {
     }
 
     private func comboField(_ text: Binding<String>, options: [String], placeholder: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             TextField(placeholder, text: text).textFieldStyle(.shadow)
             if !options.isEmpty {
                 Menu {
@@ -118,8 +118,8 @@ struct DecisionEditor: View {
                 } label: {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.gray)
                         .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
                 }
             }
         }
@@ -182,16 +182,16 @@ struct SupersedeDialog: View {
 
     var body: some View {
         DialogFrame(title: "Supersede \(old.displayID)", subtitle: "Record what replaces “\(old.displayTitle)”. The old decision stays, marked superseded, so the history is kept.") {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
                     FieldCaption(text: "New decision")
                     TextField("What was decided instead", text: $title).textFieldStyle(.shadow)
                 }
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     FieldCaption(text: "In one or two sentences")
                     TextEditor(text: $statement).editorBox(minHeight: 60)
                 }
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     FieldCaption(text: "Why it changed")
                     TextEditor(text: $why).editorBox(minHeight: 70)
                 }
@@ -269,12 +269,12 @@ struct AddEvidenceDialog: View {
             VStack(alignment: .leading, spacing: 16) {
                 PillTabs(options: ["Document", "Meeting", "Note"], selection: $kind, title: { $0 })
                     .onChange(of: kind) { sourceID = nil }
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     FieldCaption(text: "Source")
                     Dropdown(selection: Binding(get: { sources.first { $0.id == sourceID } }, set: { sourceID = $0?.id }),
                              options: sources, noneTitle: "Choose a \(kind.lowercased())", title: { $0.title })
                 }
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     FieldCaption(text: "Quote")
                     TextEditor(text: $quote).editorBox(minHeight: 90)
                 }
@@ -295,7 +295,7 @@ struct AddEvidenceDialog: View {
                     .disabled(sourceID == nil || quote.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .padding(.horizontal, 24).padding(.bottom, 22)
+            .padding(.horizontal, 24).padding(.bottom, 24)
         }
     }
 }
@@ -316,7 +316,7 @@ struct FindEvidenceDialog: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if busy {
-                        HStack(spacing: 10) { Spinner(size: 14); Text(indexer.statusText).font(.sBodyS).foregroundStyle(Theme.gray) }
+                        HStack(spacing: 12) { Spinner(size: 14); Text(indexer.statusText).font(.sBodyS).foregroundStyle(Theme.gray) }
                     }
                     if let error { Text(error).font(.sBodyS).foregroundStyle(Theme.amber) }
                     if !busy && hits.isEmpty && error == nil {
@@ -342,11 +342,11 @@ struct FindEvidenceDialog: View {
                             }
                             Text(hit.chunk.text).font(.sBodyS).foregroundStyle(Theme.gray).lineLimit(6).textSelection(.enabled)
                         }
-                        .padding(14)
+                        .padding(16)
                         .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
                     }
                 }
-                .padding(.horizontal, 24).padding(.bottom, 22)
+                .padding(.horizontal, 24).padding(.bottom, 24)
             }
             .frame(height: 460)
         }

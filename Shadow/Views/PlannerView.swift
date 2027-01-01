@@ -54,7 +54,7 @@ struct PlannerView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
                 }
             }
         }
@@ -89,12 +89,12 @@ struct PlannerView: View {
                 Button(role: .destructive) { clearWeek() } label: { Label("Clear this week’s plan", systemImage: "trash") }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
             }
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.vertical, 16)
     }
 
     private var weekTitle: String {
@@ -118,14 +118,14 @@ struct PlannerView: View {
             .padding(16)
             Hairline()
             ScrollView {
-                VStack(spacing: 6) {
+                VStack(spacing: 8) {
                     if unscheduled.isEmpty {
                         Text("Everything open is planned. Nice.").font(.sBodyS).foregroundStyle(Theme.gray).padding(.top, 20)
                     }
                     ForEach(unscheduled) { task in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(task.title).font(.sBodySStrong).foregroundStyle(Theme.ink).lineLimit(2)
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 PriorityBadge(priority: task.priority)
                                 EstimateChip(minutes: task.estimateMinutes > 0 ? task.estimateMinutes : 60)
                                 if task.dueDate != nil { DueChip(task: task) }
@@ -152,7 +152,7 @@ struct PlannerView: View {
             ForEach(firstHour..<lastHour, id: \.self) { h in
                 Text(hourName(h)).font(.sMicro).foregroundStyle(Theme.muted)
                     .frame(width: 52, height: hourHeight, alignment: .topTrailing)
-                    .padding(.trailing, 6)
+                    .padding(.trailing, 8)
                     .offset(y: -6)
             }
         }
@@ -175,7 +175,7 @@ struct PlannerView: View {
                     }
                 }
                 .frame(height: 4)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
             }
             .frame(height: 54)
             ZStack(alignment: .topLeading) {
@@ -193,19 +193,19 @@ struct PlannerView: View {
                         context.delete(block)
                         try? context.save()
                     }
-                    .padding(.horizontal, 3)
+                    .padding(.horizontal, 4)
                     .offset(y: yOffset(block.start))
                 }
             }
             .frame(height: CGFloat(lastHour - firstHour) * hourHeight, alignment: .top)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
             .dropDestination(for: String.self) { items, location in
                 handleDrop(items, at: location, day: day)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 3)
+        .padding(.horizontal, 4)
     }
 
     private var nowLine: some View {
@@ -278,7 +278,7 @@ private struct BlockView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .top, spacing: 5) {
+            HStack(alignment: .top, spacing: 4) {
                 Image(systemName: block.done ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 10))
                     .foregroundStyle(block.done ? Theme.accent : tint)
@@ -292,7 +292,7 @@ private struct BlockView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(6)
+        .padding(8)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: height, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(block.done ? 0.06 : 0.13)))

@@ -43,7 +43,7 @@ struct LibraryView: View {
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Library").font(.sTitleL).foregroundStyle(Theme.ink)
@@ -54,15 +54,15 @@ struct LibraryView: View {
                             .buttonStyle(.shadowPrimarySmall)
                             .help("Add documents (⌘O)")
                     }
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.muted)
                         TextField("Search titles and full text", text: $search).textFieldStyle(.plain).font(.sBodyS)
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .frame(height: 32)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
-                    HStack(spacing: 6) {
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+                    HStack(spacing: 8) {
                         PillTabs(options: ["all", "analyzed", "new"], selection: $statusFilter, title: { f in
                             switch f { case "analyzed": return "Analysed"; case "new": return "Not analysed"; default: return "All" }
                         })
@@ -72,11 +72,11 @@ struct LibraryView: View {
                         }
                     }
                 }
-                .padding(14)
+                .padding(16)
 
                 if let message {
                     Text(message).font(.sCaption).foregroundStyle(Theme.gray)
-                        .padding(.horizontal, 12).padding(.bottom, 6)
+                        .padding(.horizontal, 12).padding(.bottom, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
@@ -84,10 +84,10 @@ struct LibraryView: View {
                     dropHint
                 } else {
                     ScrollView {
-                        VStack(spacing: 6) {
+                        VStack(spacing: 8) {
                             ForEach(docs) { doc in
                                 DocumentRow(doc: doc)
-                                    .padding(10)
+                                    .padding(12)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selection == doc.id ? Theme.soft2 : Theme.card))
                                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selection == doc.id ? Theme.line2 : Theme.line, lineWidth: 1))
@@ -95,8 +95,8 @@ struct LibraryView: View {
                                     .onTapGesture { selection = doc.id }
                             }
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 14)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
                     }
                 }
             }
@@ -105,7 +105,7 @@ struct LibraryView: View {
                 if dropTargeted {
                     RoundedRectangle(cornerRadius: 12)
                         .stroke(Theme.accent, style: StrokeStyle(lineWidth: 3, dash: [8]))
-                        .padding(6)
+                        .padding(8)
                 }
             }
             .dropDestination(for: URL.self) { urls, _ in
@@ -155,11 +155,11 @@ struct DocumentRow: View {
     var doc: StoredDocument
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon).font(.sTitleL).foregroundStyle(Theme.gray).frame(width: 22)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(doc.title).font(.sBodyStrong).foregroundStyle(Theme.ink).lineLimit(2)
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Text(doc.importedAt.formatted(date: .abbreviated, time: .omitted))
                     if !doc.project.isEmpty { Text("· \(doc.project)") }
                 }
@@ -183,7 +183,7 @@ struct DocumentRow: View {
     private var statusLine: some View {
         switch doc.status {
         case "extracting", "analyzing":
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ProgressView().controlSize(.mini)
                 Text(doc.statusDetail).font(.sMicro).foregroundStyle(Theme.gray).lineLimit(1)
             }
@@ -233,7 +233,7 @@ struct DocumentDetailView: View {
             TextField("Title", text: $doc.title)
                 .font(.sDisplay)
                 .textFieldStyle(.plain)
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 TextField("Project (e.g. Lune SDK)", text: $doc.project)
                     .textFieldStyle(.shadow)
                     .frame(width: 220)
@@ -290,7 +290,7 @@ struct DocumentDetailView: View {
     }
 
     private var accuracyNote: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Image(systemName: "checkmark.shield").foregroundStyle(Theme.accent)
             Text("Each item shows the exact quote it came from. “Verified” means Shadow found that quote word for word in this document.")
             Spacer()
@@ -303,7 +303,7 @@ struct DocumentDetailView: View {
     @ViewBuilder
     private var overviewTab: some View {
         if let analysis {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 accuracyNote
                 if !analysis.overview.isEmpty {
                     Card("Overview", subtitle: "Written only from the verified points below") {
@@ -314,7 +314,7 @@ struct DocumentDetailView: View {
                     let points = analysis.points.filter { showUnverified || $0.verified }
                     if points.isEmpty { Text("No points found.").foregroundStyle(Theme.gray) }
                     ForEach(points) { point in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(point.text).fixedSize(horizontal: false, vertical: true)
                             if let quote = point.quote {
                                 QuoteBlock(quote: quote, page: point.page, unit: doc.unitName, verified: point.verified)
@@ -334,7 +334,7 @@ struct DocumentDetailView: View {
     @ViewBuilder
     private var tasksTab: some View {
         if let analysis {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 accuracyNote
                 let tasks = analysis.tasks.filter { showUnverified || $0.verified }
                 HStack {
@@ -352,10 +352,10 @@ struct DocumentDetailView: View {
                     if tasks.isEmpty { Text("No tasks found in this document.").foregroundStyle(Theme.gray) }
                     ForEach(tasks) { item in
                         HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 8) {
                                 Text(item.title).font(.sBodyStrong)
                                 if !item.details.isEmpty { Text(item.details).font(.sBodyS).foregroundStyle(Theme.gray) }
-                                HStack(spacing: 6) {
+                                HStack(spacing: 8) {
                                     if let owner = item.owner { Pill(text: "Owner: \(owner)", color: .purple) }
                                     if let due = item.due { Pill(text: "Due: \(due)", color: .blue) }
                                 }
@@ -381,7 +381,7 @@ struct DocumentDetailView: View {
     @ViewBuilder
     private var feedbackTab: some View {
         if let analysis {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 accuracyNote
                 let items = analysis.feedback.filter { showUnverified || $0.verified }
                 ForEach(["gap", "risk", "question", "conflict"], id: \.self) { kind in
@@ -389,7 +389,7 @@ struct DocumentDetailView: View {
                     if !group.isEmpty {
                         Card(feedbackTitle(kind), subtitle: feedbackSubtitle(kind)) {
                             ForEach(group) { item in
-                                VStack(alignment: .leading, spacing: 6) {
+                                VStack(alignment: .leading, spacing: 8) {
                                     Text(item.text).fixedSize(horizontal: false, vertical: true)
                                     if let quote = item.quote {
                                         QuoteBlock(quote: quote, page: item.page, unit: doc.unitName, verified: item.verified)
@@ -434,13 +434,13 @@ struct DocumentDetailView: View {
     @ViewBuilder
     private var screensTab: some View {
         if let analysis {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 accuracyNote
                 let screens = analysis.screens.filter { showUnverified || $0.verified }
                 Card("Screens and states to design", subtitle: "Screens come from the document; extra states are AI suggestions") {
                     if screens.isEmpty { Text("No screens found.").foregroundStyle(Theme.gray) }
                     ForEach(screens) { screen in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(screen.screen).font(.sBodyStrong)
                             if !screen.states.isEmpty {
                                 FlowChips(items: screen.states)
@@ -471,11 +471,11 @@ struct DocumentDetailView: View {
             EmptyState(icon: "text.alignleft", title: "No text yet",
                        message: doc.isBusy ? "Reading the file…" : "Shadow hasn’t read this file yet.")
         } else {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 Text("This is the exact text copied from the file. The AI only ever reads this.")
                     .font(.sCaption).foregroundStyle(Theme.gray)
                 ForEach(Array(doc.pages.enumerated()), id: \.offset) { index, page in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("\(doc.unitName) \(index + 1)").font(.sCaptionStrong).foregroundStyle(Theme.gray)
                         Text(page.isEmpty ? "(no text on this \(doc.unitName.lowercased()))" : page)
                             .font(.sBodyS)
@@ -489,7 +489,7 @@ struct DocumentDetailView: View {
     }
 
     private var proofTab: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             Card("Original file", subtitle: "Stored read-only and never modified") {
                 LabeledContent("File name", value: doc.originalFileName)
                 LabeledContent("Imported", value: doc.importedAt.shortDayTime)
@@ -522,7 +522,7 @@ struct FlowChips: View {
     var items: [String]
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             ForEach(items, id: \.self) { item in
                 Pill(text: item, color: .blue)
             }

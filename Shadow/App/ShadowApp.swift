@@ -101,8 +101,8 @@ enum Startup {
         WritingAssistant.shared.start()
         await numberDecisions(container.mainContext)
         await DemoSeeder.shared.seedIfNeeded()
-        FigmaHelper.shared.start(container: container)
-        ScreenshotInbox.shared.start(container: container)
+        await V2Migration.runIfNeeded(container.mainContext)
+        // v2: the Figma helper and Screenshot inbox pages are gone, so their watchers no longer run.
         Updater.shared.checkInBackground()
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
         await AIRuntime.shared.ensureReady()

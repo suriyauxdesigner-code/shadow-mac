@@ -27,7 +27,7 @@ struct DictationView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 PageHeader(title: "Dictation", subtitle: "Talk instead of typing, in any app. Whisper runs on this Mac; nothing is sent online.")
                 HStack(spacing: 12) {
                     StatTile(value: "\(words)", label: "Words dictated", icon: "text.word.spacing")
@@ -35,12 +35,12 @@ struct DictationView: View {
                     StatTile(value: "\(history.count)", label: "Dictations", icon: "mic")
                 }
                 if !trusted { accessibilityBanner }
-                HStack(alignment: .top, spacing: 18) {
-                    VStack(spacing: 18) {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(spacing: 16) {
                         shortcutsCard
                         styleCard
                     }
-                    VStack(spacing: 18) {
+                    VStack(spacing: 16) {
                         tryCard
                         vocabularyCard
                     }
@@ -48,7 +48,7 @@ struct DictationView: View {
                 historyCard
             }
             .padding(32)
-            .frame(maxWidth: 1100, alignment: .leading)
+            .frame(maxWidth: 1200, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .onAppear { trusted = TextInserter.isTrusted }
@@ -115,7 +115,7 @@ struct DictationView: View {
 
     private var tryCard: some View {
         Card("Try it here", subtitle: speech.isReady ? "Press the mic and talk." : speech.statusText) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 TextEditor(text: $tryText).editorBox(minHeight: 110)
                 HStack {
                     Button {
@@ -124,7 +124,7 @@ struct DictationView: View {
                         if dictation.isListening {
                             Label("Stop", systemImage: "stop.fill")
                         } else if dictation.isActive {
-                            HStack(spacing: 6) { Spinner(size: 12, color: Theme.bg); Text("Working…") }
+                            HStack(spacing: 8) { Spinner(size: 12, color: Theme.bg); Text("Working…") }
                         } else {
                             Label("Dictate", systemImage: "mic.fill")
                         }
@@ -142,16 +142,16 @@ struct DictationView: View {
 
     private var vocabularyCard: some View {
         Card("Your words", subtitle: "Names and terms Whisper should spell your way (e.g. Lune, Pulse, Figma).") {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     TextField("Word", text: $newWord).textFieldStyle(.shadow)
                     TextField("Often heard as (optional)", text: $newHeard).textFieldStyle(.shadow)
                     Button("Add") { addWord() }.buttonStyle(.shadowSecondarySmall)
                         .disabled(newWord.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                FlowLayout(spacing: 6) {
+                FlowLayout(spacing: 8) {
                     ForEach(vocab) { w in
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Text(w.word).font(.sCaptionStrong)
                             if !w.heardAs.isEmpty { Text("← \(w.heardAs)").font(.sCaption).foregroundStyle(Theme.muted) }
                             Button { context.delete(w); try? context.save() } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
@@ -197,7 +197,7 @@ struct DictationView: View {
                             overlay?.showToast("Copied")
                         }
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
                     Hairline()
                 }
             }
@@ -224,15 +224,15 @@ struct ShortcutRecorder: View {
     @State private var hover = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text(recording ? "Press keys…" : (shortcut?.display ?? "Off"))
                 .font(.sBodySStrong)
                 .foregroundStyle(recording ? Theme.accentText : (shortcut == nil ? Theme.muted : Theme.ink))
                 .frame(minWidth: 90)
                 .padding(.horizontal, 12)
                 .frame(height: 32)
-                .background(RoundedRectangle(cornerRadius: 10).fill(recording ? Theme.accentSoft : (hover ? Theme.soft : Theme.bg)))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(recording ? Theme.accent : Theme.line, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 8).fill(recording ? Theme.accentSoft : (hover ? Theme.soft : Theme.bg)))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(recording ? Theme.accent : Theme.line, lineWidth: 1))
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
                 .onTapGesture { recording ? stopRecording() : startRecording() }

@@ -48,15 +48,15 @@ struct NotesView: View {
                         .help("New note (⌘N)")
                         .keyboardShortcut("n", modifiers: .command)
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.muted)
                     TextField("Search notes", text: $search).textFieldStyle(.plain).font(.sBodyS)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .frame(height: 32)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
-                HStack(spacing: 6) {
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+                HStack(spacing: 8) {
                     if !projects.isEmpty {
                         FilterMenu(title: "Project", icon: "folder", options: projects, selection: $projectFilter, label: { $0 })
                     }
@@ -77,7 +77,7 @@ struct NotesView: View {
                                message: search.isEmpty ? "Press ⌘N to write your first note." : "Try another word.")
                 } else {
                     ScrollView {
-                        VStack(spacing: 6) {
+                        VStack(spacing: 8) {
                             ForEach(notes) { note in
                                 NoteCard(note: note, selected: note.id == selection)
                                     .onTapGesture { selection = note.id }
@@ -146,8 +146,8 @@ struct NoteCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
                 if note.pinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.orange) }
                 Text(note.displayTitle).font(.sBodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
                 Spacer()
@@ -192,19 +192,19 @@ struct NoteEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 Button { note.pinned.toggle() } label: {
                     Label(note.pinned ? "Pinned" : "Pin", systemImage: note.pinned ? "pin.fill" : "pin")
                 }
                 .buttonStyle(.shadowSecondarySmall)
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(Theme.muted)
                     TextField("Project", text: $note.project).textFieldStyle(.plain).font(.sBodyS).frame(width: 140)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.soft))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.soft))
                 Spacer()
                 Button {
                     makeTasks()
@@ -263,14 +263,15 @@ struct NoteEditor: View {
                         Text("Start writing… Tip: lines starting with “- [ ]” can become tasks.")
                             .font(.custom("InstrumentSans-Regular", size: 15))
                             .foregroundStyle(Theme.muted)
-                            .padding(.leading, 5)
+                            .padding(.leading, 4)
                             .allowsHitTesting(false)
                     }
                 }
         }
         .padding(.horizontal, 36)
         .padding(.vertical, 24)
-        .frame(maxWidth: 900, alignment: .leading)
+        .frame(maxWidth: 960, alignment: .leading)
+                .frame(maxWidth: .infinity)
         .frame(maxWidth: .infinity, alignment: .center)
         .onChange(of: note.body) { note.updatedAt = Date() }
         .onChange(of: note.title) { note.updatedAt = Date() }

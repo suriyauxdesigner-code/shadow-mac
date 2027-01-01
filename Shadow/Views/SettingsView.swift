@@ -3,21 +3,17 @@ import SwiftData
 
 /// Settings live inside the main window, in Shadow's own layout (no macOS settings window).
 struct SettingsView: View {
+    /// v2 groups. The list shows in the main sidebar while Settings is open.
     enum Section: String, CaseIterable, Identifiable {
-        case general, ai, speech, meetings, dictation, capture, figma, privacy, data, demo, permissions, updates
+        case general, meetings, dictation, ai, privacy, permissions, updates
         var id: String { rawValue }
         var title: String {
             switch self {
             case .general: return "General"
-            case .ai: return "Local AI"
-            case .speech: return "Speech"
-            case .meetings: return "Meetings"
+            case .meetings: return "Meetings & recording"
             case .dictation: return "Dictation & writing"
-            case .capture: return "Quick capture"
-            case .figma: return "Figma helper"
-            case .privacy: return "Privacy & accuracy"
-            case .data: return "Backup & data"
-            case .demo: return "Demo data"
+            case .ai: return "AI models"
+            case .privacy: return "Privacy & data"
             case .permissions: return "Permissions"
             case .updates: return "Updates"
             }
@@ -25,17 +21,23 @@ struct SettingsView: View {
         var icon: String {
             switch self {
             case .general: return "gearshape"
-            case .ai: return "sparkles"
-            case .speech: return "waveform"
             case .meetings: return "person.2.wave.2"
             case .dictation: return "mic"
-            case .capture: return "bolt"
-            case .figma: return "paintbrush.pointed"
+            case .ai: return "sparkles"
             case .privacy: return "lock"
-            case .data: return "externaldrive"
-            case .demo: return "testtube.2"
             case .permissions: return "checkmark.shield"
             case .updates: return "arrow.down.circle"
+            }
+        }
+        var subtitle: String {
+            switch self {
+            case .general: return "Appearance and how Shadow starts."
+            case .meetings: return "Detecting calls, recording and the floating pill."
+            case .dictation: return "Talk instead of typing, and the writing assistant in every app."
+            case .ai: return "The models Shadow runs on this Mac."
+            case .privacy: return "What Shadow keeps, how accurate it must be, backups and sample data."
+            case .permissions: return "What macOS lets Shadow do."
+            case .updates: return "New versions install from inside Shadow."
             }
         }
     }
@@ -44,49 +46,68 @@ struct SettingsView: View {
     private var section: Section { Section(rawValue: sectionRaw) ?? .general }
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Settings").font(.sTitleL).padding(.horizontal, 12).padding(.bottom, 12)
-                ForEach(Section.allCases) { s in
-                    HoverRow(selected: s == section, height: 36) {
-                        HStack(spacing: 10) {
-                            Image(systemName: s.icon).font(.system(size: 13)).frame(width: 18)
-                            Text(s.title).font(s == section ? .sBodySStrong : .sBodyS)
-                            Spacer()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                PageHeader(title: section.title, subtitle: section.subtitle)
+                switch section {
+                case .general:
+                    GeneralSettings()
+                case .meetings:
+                    MeetingSettings()
+                    SpeechSettings()
+                    OverlaySettings()
+                case .dictation:
+                    DictationSettings()
+                    AssistantSettings()
+                    CaptureSettings()
+                case .ai:
+                    AISettingsSection()
+                case .privacy:
+                    PrivacySettings()
+                    DataSettings()
+                    DemoSettings()
+                    SettingsGroup(title: "Evidence log") {
+                        SettingRow(title: "Everything Shadow did", detail: "Imports, AI summaries, edits and exports, with dates. Export as CSV from there.") {
+                            Button("Open") { AppNav.shared.go(.evidence) }.buttonStyle(.shadowSecondarySmall)
                         }
-                        .foregroundStyle(s == section ? Theme.ink : Theme.gray)
-                    } action: { sectionRaw = s.rawValue }
-                }
-                Spacer()
-                Text("Shadow \(appVersion)").font(.sCaption).foregroundStyle(Theme.muted).padding(12)
-            }
-            .padding(14)
-            .frame(width: 240)
-            .background(Theme.bg)
-            Rectangle().fill(Theme.line).frame(width: 1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    PageHeader(title: section.title)
-                    switch section {
-                    case .general: GeneralSettings()
-                    case .ai: AISettingsSection()
-                    case .speech: SpeechSettings()
-                    case .meetings: MeetingSettings()
-                    case .dictation:
-                        DictationSettings()
-                        AssistantSettings()
-                    case .capture: CaptureSettings()
-                    case .figma: FigmaSettings()
-                    case .privacy: PrivacySettings()
-                    case .data: DataSettings()
-                    case .demo: DemoSettings()
-                    case .permissions: PermissionsSettings()
-                    case .updates: UpdatesSettings()
                     }
+                case .permissions:
+                    PermissionsSettings()
+                case .updates:
+                    UpdatesSettings()
                 }
-                .padding(32)
-                .frame(maxWidth: 760, alignment: .leading)
-                .frame(maxWidth: .infinity)
+            }
+            .pageFrame(PageWidth.reading)
+        }
+        .onAppear {
+            // Older builds stored sections that no longer exist.
+            if Section(rawValue: sectionRaw) == nil {
+                let map = ["speech": "meetings", "capture": "dictation", "figma": "general", "data": "privacy", "demo": "privacy"]
+                sectionRaw = map[sectionRaw] ?? Section.general.rawValue
+            }
+        }
+    }
+}
+
+/// Floating windows: the meeting pill, the "Start notes?" prompt and the dictation bubble.
+struct OverlaySettings: View {
+    @AppStorage("pillHoverOpens") private var hoverOpens = false
+    @AppStorage("pillFades") private var fades = true
+    @AppStorage("overlaysHiddenFromShares") private var hidden = true
+    @AppStorage("hudFollowsField") private var follow = false
+
+    var body: some View {
+        SettingsGroup(title: "Floating windows") {
+            SettingSwitchRow(title: "Open the live panel on hover", detail: "Off: click the pill to open it, so passing the mouse over it doesn't make it jump.", isOn: $hoverOpens)
+            Hairline()
+            SettingSwitchRow(title: "Fade the pill when the mouse isn't near", detail: "It stays at 40% until you point at it.", isOn: $fades)
+            Hairline()
+            SettingSwitchRow(title: "Leave floating windows out of screen shares", detail: "You still see them; people watching your screen or a recording don't.", isOn: $hidden)
+            Hairline()
+            SettingSwitchRow(title: "Dictation bubble follows the text field", detail: "Shows the bubble just below the field you're typing in. Otherwise it stays where you dragged it.", isOn: $follow)
+            Hairline()
+            SettingRow(title: "Positions", detail: "Drag any floating window to move it. Shadow remembers the spot on each display.") {
+                Button("Reset positions") { FloatingPanels.shared.resetPositions() }.buttonStyle(.shadowSecondarySmall)
             }
         }
     }
@@ -101,10 +122,10 @@ struct SettingsGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             if let title { Text(title).font(.sCaptionStrong).foregroundStyle(Theme.muted).padding(.leading, 4) }
             VStack(alignment: .leading, spacing: 0) { content }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 16)
                 .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
         }
     }
 }
@@ -121,10 +142,6 @@ private struct GeneralSettings: View {
             SettingRow(title: "Appearance", detail: "The moon / sun button in the top bar switches quickly.") {
                 PillTabs(options: ["system", "light", "dark"], selection: Binding(get: { appearance }, set: { appearance = $0; AppAppearance.apply($0) }),
                          title: { $0 == "system" ? "Match Mac" : $0.capitalized })
-            }
-            Hairline()
-            SettingRow(title: "Current space", detail: "Work, Personal and Study never mix. Work summaries never include the others.") {
-                PillTabs(options: Space.allCases, selection: Binding(get: { Space(rawValue: spaceRaw) ?? .work }, set: { spaceRaw = $0.rawValue }), title: { $0.title })
             }
             Hairline()
             SettingSwitchRow(title: "Open Shadow when you log in", detail: "Needed for call detection and shortcuts to work all day.", isOn: $launch)
@@ -162,12 +179,12 @@ private struct AISettingsSection: View {
 
     var body: some View {
         SettingsGroup {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 AISetupStatusRow()
                 Text("Everything runs on this Mac through Ollama. Pick a fast model for quick edits and an accurate one for meetings, decisions and documents. Nothing is sent online.")
                     .font(.sCaption).foregroundStyle(Theme.gray)
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
             Hairline()
             SettingRow(title: "Fast", detail: "Grammar, tone, rewrites, dictation clean-up, task steps.") {
                 Dropdown(selection: Binding(get: { fast.isEmpty ? accurate : fast }, set: { fast = $0 }),
@@ -227,7 +244,7 @@ private struct ModelRow: View {
     @State private var runtime = AIRuntime.shared
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(info.name).font(.sBodyStrong)
@@ -250,7 +267,7 @@ private struct ModelRow: View {
                     ProgressBar(value: f).frame(width: 140)
                 }
             } else if runtime.isInstalled(info.id) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     if !isFast { Button("Use for fast") { setFast() }.buttonStyle(.shadowSecondarySmall) }
                     if !isAccurate && !info.apple { Button("Use for accurate") { setAccurate() }.buttonStyle(.shadowSecondarySmall) }
                     if !info.apple && !isFast && !isAccurate {
@@ -293,7 +310,7 @@ private struct SpeechSettings: View {
                 }
             }
             Hairline()
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text("Model").font(.sBodyStrong)
                 ForEach(SpeechEngine.models) { m in
                     let on = m.id == modelID
@@ -305,8 +322,8 @@ private struct SpeechSettings: View {
                         }
                         Spacer()
                     }
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(on ? Theme.soft : .clear))
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(on ? Theme.soft : .clear))
                     .contentShape(Rectangle())
                     .onTapGesture {
                         modelID = m.id
@@ -314,7 +331,7 @@ private struct SpeechSettings: View {
                     }
                 }
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
             Hairline()
             SettingRow(title: "Language", detail: "English is most accurate for mixed Indian English.") {
                 Dropdown(selection: Binding(get: { languages.first { $0.0 == language }?.1 ?? "English" },
@@ -428,7 +445,7 @@ private struct DictationSettings: View {
             }
             Hairline()
             SettingRow(title: "Style, word list and history") {
-                Button("Open Dictation") { AppNav.shared.go(.dictation) }.buttonStyle(.shadowSecondarySmall)
+                Button("History & word list") { AppNav.shared.go(.dictation) }.buttonStyle(.shadowSecondarySmall)
             }
         }
     }
@@ -458,18 +475,18 @@ private struct FigmaSettings: View {
         SettingsGroup {
             SettingSwitchRow(title: "Track time in Figma files", detail: "Reads only the open file’s name (needs Accessibility). Suggestions only — nothing is logged until you add it.", isOn: $enabled)
             Hairline()
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("Work files contain").font(.sBodyStrong)
                 TextField("e.g. Lune, Pulse, Mountain", text: $work).textFieldStyle(.shadow)
                 Text("Comma separated. Matching files count as Work; others as Personal. Leave empty to treat all as Work.").font(.sCaption).foregroundStyle(Theme.gray)
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
             Hairline()
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("Never track files containing").font(.sBodyStrong)
                 TextField("e.g. Personal, Draft", text: $ignore).textFieldStyle(.shadow)
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
             if let f = helper.currentFile {
                 Hairline()
                 SettingRow(title: "Now open", detail: f) { Pill(text: "Tracking", color: Theme.accentText) }
@@ -507,16 +524,9 @@ private struct DataSettings: View {
 
     var body: some View {
         SettingsGroup(title: "Export (backup or move to a new Mac)") {
-            HStack(spacing: 18) {
-                ShadowCheckbox(isOn: $exportWork, label: "Work")
-                ShadowCheckbox(isOn: $exportPersonal, label: "Personal")
-                ShadowCheckbox(isOn: $exportStudy, label: "Study")
-                Spacer()
-                Button("Export to a folder…") { export() }.buttonStyle(.shadowPrimarySmall)
-                    .disabled(!(exportWork || exportPersonal || exportStudy))
+            SettingRow(title: "Export everything", detail: "Notes, commitments, documents, meetings and decisions, to a folder you choose. Office material usually belongs to your company.") {
+                Button("Export to a folder…") { exportWork = true; export() }.buttonStyle(.shadowSecondarySmall)
             }
-            .padding(.vertical, 14)
-            Text("Work is off by default: office material usually belongs to your company.").font(.sCaption).foregroundStyle(Theme.gray).padding(.bottom, 12)
         }
         SettingsGroup(title: "Restore") {
             SettingRow(title: "Restore from an export folder", detail: "Adds exported items. Nothing existing is deleted.") {
@@ -524,9 +534,9 @@ private struct DataSettings: View {
             }
         }
         SettingsGroup(title: "Leaving a job") {
-            SettingRow(title: "Erase Work space", detail: "Permanently deletes every Work note, task, document and log entry from this Mac.") {
+            SettingRow(title: "Erase everything", detail: "Permanently deletes every note, commitment, document, meeting and decision from this Mac.") {
                 Button("Erase…") {
-                    overlay?.confirm("Erase everything in the Work space?",
+                    overlay?.confirm("Erase everything in Shadow?",
                                      message: "This deletes all Work notes, tasks, documents (including original files) and log entries. It can’t be undone. Export first if you need anything.",
                                      confirmTitle: "Erase permanently", destructive: true) { erase() }
                 }
@@ -579,7 +589,7 @@ private struct DataSettings: View {
             }
             for c in (try? context.fetch(FetchDescriptor<DesignCheck>())) ?? [] where c.spaceRaw == Space.work.rawValue { context.delete(c) }
             try? context.save()
-            message = "The Work space has been erased."
+            message = "Everything has been erased."
         } catch {
             message = "Erase failed: \(error.localizedDescription)"
         }
@@ -593,10 +603,10 @@ struct PermissionsSettings: View {
         SettingsGroup {
             ForEach(Array(Permissions.Kind.allCases.enumerated()), id: \.element) { index, kind in
                 if index > 0 { Hairline() }
-                HStack(spacing: 14) {
+                HStack(spacing: 16) {
                     Image(systemName: kind.icon).font(.system(size: 14)).foregroundStyle(Theme.ink)
                         .frame(width: 36, height: 36).background(Circle().fill(Theme.soft))
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(kind.title).font(.sBodyStrong)
                         Text(kind.why).font(.sCaption).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
                     }
@@ -632,7 +642,7 @@ private struct UpdatesSettings: View {
                 Text(appVersion).font(.sBodyStrong)
             }
             Hairline()
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 switch updater.phase {
                 case .idle:
                     Button("Check for updates") { Task { await updater.check() } }.buttonStyle(.shadowSecondarySmall)
@@ -654,7 +664,7 @@ private struct UpdatesSettings: View {
                     Button("Try again") { Task { await updater.check() } }.buttonStyle(.shadowSecondarySmall)
                 }
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
         }
         KeepPermissionsSettings()
         Text("Updates replace only the app; your notes, tasks, meetings and documents stay where they are.")
@@ -674,7 +684,7 @@ private struct KeepPermissionsSettings: View {
                              detail: "Shadow signs itself with a key made on this Mac (it never leaves it), so macOS treats every update as the same app.",
                              isOn: $keep)
             Hairline()
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 if signed {
                     Label("On — Microphone, Screen Recording and Accessibility stay allowed after updates.", systemImage: "checkmark.seal.fill")
                         .font(.sBodyS).foregroundStyle(Theme.accentText)
@@ -693,7 +703,7 @@ private struct KeepPermissionsSettings: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
         }
     }
 }
@@ -715,7 +725,7 @@ private struct DemoSettings: View {
                 Text("Fills Shadow with sample meetings, transcripts, decisions, documents, tasks and notes so you can see how everything works. It runs in a separate copy: your real data isn’t touched, and turning it off brings your data back.")
                     .font(.sCaption).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
             Hairline()
             SettingRow(title: "Use demo data", detail: FileStore.isDemo ? "Shadow restarts on your real data when you turn this off." : "Shadow restarts on demo data.") {
                 ShadowSwitch(isOn: Binding(get: { FileStore.isDemo }, set: { toggle($0) }))

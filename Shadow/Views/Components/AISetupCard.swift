@@ -8,8 +8,8 @@ struct AISetupCard: View {
     var body: some View {
         Group {
             if !hidden, runtime.phase != .ready, runtime.phase != .idle {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
                         Image(systemName: icon)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(isFailed ? Theme.redText : Theme.accentText)
@@ -42,8 +42,8 @@ struct AISetupCard: View {
                 }
                 .padding(16)
                 .frame(width: 340)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line))
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
                 .shadow(color: .black.opacity(0.08), radius: 18, y: 8)
                 .padding(20)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -100,7 +100,7 @@ struct AISetupStatusRow: View {
     @State private var runtime = AIRuntime.shared
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             switch runtime.phase {
             case .ready:
                 Label("Ready · \(AISettings.model) runs on this Mac", systemImage: "checkmark.circle.fill")

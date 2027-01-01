@@ -31,7 +31,8 @@ enum Theme {
     static let soft2 = Color(light: 0xE9EBEF, dark: 0x1E242E)
     static let ink = Color(light: 0x111827, dark: 0xF3F4F6)
     static let gray = Color(light: 0x6B7280, dark: 0xA1A8B3)
-    static let muted = Color(light: 0x9CA3AF, dark: 0x6B7380)
+    /// Quiet text. Meets 4.5:1 on cards in both modes (was 2.5:1 light / 3.5:1 dark).
+    static let muted = Color(light: 0x6E7581, dark: 0x8A919D)
     static let line = Color(light: 0xE5E7EB, dark: 0x262C36)
     static let line2 = Color(light: 0xD1D5DB, dark: 0x363E4A)
     static let accent = Color(light: 0x22C55E, dark: 0x22C55E)
@@ -79,7 +80,8 @@ extension Font {
     }
 
     static let sHero = instrument("Medium", 34)
-    static let sDisplay = instrument("Medium", 26)
+    /// Page title (22/28).
+    static let sDisplay = instrument("SemiBold", 22)
     static let sTitleL = instrument("Medium", 19)
     static let sTitleM = instrument("Medium", 15)
     static let sBody = instrument("Regular", 14)
@@ -89,6 +91,8 @@ extension Font {
     static let sCaption = instrument("Regular", 12)
     static let sCaptionStrong = instrument("Medium", 12)
     static let sMicro = instrument("Medium", 11)
+    /// Section labels, shown uppercase (11/14).
+    static let sLabel = instrument("SemiBold", 11)
     static let sBrand = instrument("SemiBold", 22)
     static let sMono = Font.custom("JetBrainsMono-Regular", size: 11.5)
 }

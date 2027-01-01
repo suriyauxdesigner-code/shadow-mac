@@ -70,7 +70,7 @@ struct FeedbackTrackerView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 PageHeader(title: "Feedback tracker",
                            subtitle: "Every stakeholder comment, per screen, with how you handled it.")
                 stats
@@ -102,13 +102,13 @@ struct FeedbackTrackerView: View {
                                 FeedbackRow(entry: entry, onMakeTask: { makeTask(from: entry) },
                                             hasTask: entry.linkedTaskID != nil && tasks.contains { $0.id == entry.linkedTaskID },
                                             onDelete: { context.delete(entry) })
-                                if entry.id != group.entries.last?.id { Hairline().padding(.vertical, 10) }
+                                if entry.id != group.entries.last?.id { Hairline().padding(.vertical, 12) }
                             }
                         }
                     }
                 }
             }
-            .padding(28)
+            .padding(32)
         }
     }
 
@@ -117,7 +117,7 @@ struct FeedbackTrackerView: View {
         let open = spaceItems.filter { $0.status == .open }.count
         let progress = spaceItems.filter { $0.status == .progress }.count
         let resolved = spaceItems.filter { $0.status == .resolved || $0.status == .wontfix }.count
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 StatTile(value: "\(open)", label: "Open", tint: open > 0 ? Theme.orange : Theme.ink, icon: "circle")
                 StatTile(value: "\(progress)", label: "In progress", tint: Theme.blue, icon: "circle.lefthalf.filled")
@@ -217,7 +217,7 @@ struct FeedbackRow: View {
                     .foregroundStyle(entry.status == .resolved || entry.status == .wontfix ? Theme.muted : Theme.ink)
                     .strikethrough(entry.status == .resolved, color: Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     PriorityBadge(priority: entry.priority)
                     Chip(tint: feedbackColor(entry.status)) { Text(entry.status.title) }
                     if !entry.fromWho.isEmpty {
@@ -291,14 +291,14 @@ struct SuggestField: View {
 }
 
 func searchField(_ text: Binding<String>, _ placeholder: String) -> some View {
-    HStack(spacing: 6) {
+    HStack(spacing: 8) {
         Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.muted)
         TextField(placeholder, text: text).textFieldStyle(.plain).font(.sBodyS)
     }
-    .padding(.horizontal, 10)
+    .padding(.horizontal, 12)
     .frame(width: 200, height: 30)
-    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
 }
 
 // MARK: - Achievements
@@ -366,7 +366,7 @@ struct AchievementsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 PageHeader(title: "Achievements",
                            subtitle: "Wins, launches and praise as they happen. Ready for appraisals and your portfolio.")
                 HStack(spacing: 12) {
@@ -401,7 +401,7 @@ struct AchievementsView: View {
                     }
                 }
             }
-            .padding(28)
+            .pageFrame(PageWidth.reading)
         }
     }
 
@@ -428,11 +428,11 @@ struct AchievementsView: View {
         Card("From your finished work", subtitle: "Bigger tasks you completed in the last 30 days") {
             VStack(spacing: 8) {
                 ForEach(suggestions) { task in
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(task.title).font(.sBodyS).foregroundStyle(Theme.ink)
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 PriorityBadge(priority: task.priority)
                                 DifficultyMeter(difficulty: task.difficulty)
                                 if let done = task.completedAt {
@@ -480,13 +480,13 @@ struct AchievementCard: View {
     @State private var editing = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: 16) {
             Image(systemName: icon)
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.orange)
                 .frame(width: 34, height: 34)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.amberSoft))
-            VStack(alignment: .leading, spacing: 6) {
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.amberSoft))
+            VStack(alignment: .leading, spacing: 8) {
                 if editing {
                     TextField("Title", text: $item.title).textFieldStyle(.shadow)
                     TextField("Impact", text: $item.metric).textFieldStyle(.shadow)
@@ -499,7 +499,7 @@ struct AchievementCard: View {
                     }
                     if !item.details.isEmpty { Text(item.details).font(.sBodyS).foregroundStyle(Theme.gray) }
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Chip(tint: Theme.accentText) { Text(item.tag) }
                     ProjectChip(name: item.project)
                     Text(item.date.formatted(date: .abbreviated, time: .omitted)).font(.sCaption).foregroundStyle(Theme.muted)
@@ -574,7 +574,7 @@ struct WritingToolsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 PageHeader(title: "Writing tools", subtitle: "Grammar, tone, UI copy, recaps and status updates. Everything runs on your Mac.")
                 PillTabs(options: Tool.allCases, selection: $tool, title: { $0.rawValue })
                 if let error { ErrorBanner(message: error) { self.error = nil } }
@@ -585,14 +585,14 @@ struct WritingToolsView: View {
                 case .update: updateTool
                 }
             }
-            .padding(28)
+            .padding(32)
         }
     }
 
     // MARK: UX copy
 
     private var copyTool: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             Card("UX copy helper", subtitle: "Three rewrites that follow your rules") {
                 FieldRow(label: "Element", icon: "square.on.square") {
                     ChoicePills(options: elements, selection: $element, title: { $0 }, tint: { _ in Theme.blue })
@@ -619,10 +619,10 @@ struct WritingToolsView: View {
                     .keyboardShortcut(.return, modifiers: .command)
                 }
                 ForEach(options, id: \.self) { option in
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(option).font(.sBody).textSelection(.enabled)
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 Text("\(option.count) characters").font(.sCaption)
                                     .foregroundStyle(maxChars > 0 && option.count > maxChars ? Theme.redText : Theme.muted)
                                 if maxChars > 0 && option.count > maxChars { Text("· too long").font(.sCaption).foregroundStyle(Theme.redText) }
@@ -635,7 +635,7 @@ struct WritingToolsView: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Image(systemName: showRules ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.muted)
                         Text("Your copywriting rules").font(.sBodySStrong).foregroundStyle(Theme.ink)
                     }
@@ -649,7 +649,7 @@ struct WritingToolsView: View {
             if !history.isEmpty {
                 Card("Recent rewrites", subtitle: "This session only") {
                     ForEach(Array(history.enumerated()), id: \.offset) { _, item in
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(item.input).font(.sCaption).foregroundStyle(Theme.muted).strikethrough()
                             HStack {
                                 Text(item.output).font(.sBodyS).foregroundStyle(Theme.ink)
@@ -696,7 +696,7 @@ struct WritingToolsView: View {
             if !recapOutput.isEmpty {
                 Text(recapOutput).font(.sBody).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+                    .padding(16)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
                 Button("Copy recap") { copyToClipboard(recapOutput) }
             }
@@ -736,7 +736,7 @@ struct WritingToolsView: View {
             if !updateOutput.isEmpty {
                 Text(updateOutput).font(.sBody).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+                    .padding(16)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
                 Button("Copy update") { copyToClipboard(updateOutput) }
             }
@@ -830,24 +830,24 @@ struct EvidenceLogView: View {
                                     .foregroundStyle(Theme.gray)
                                     .frame(width: 28, height: 28)
                                     .background(Circle().fill(Theme.soft))
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(e.detail).font(.sBodyS).foregroundStyle(Theme.ink).textSelection(.enabled)
                                     Text("\(e.kind.capitalized) · \(e.at.shortDayTime)").font(.sCaption).foregroundStyle(Theme.muted)
                                 }
                                 Spacer()
                             }
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 16)
                             Hairline()
                         }
                     }
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
             }
         }
-        .padding(28)
+        .padding(32)
     }
 
     private func icon(_ kind: String) -> String {

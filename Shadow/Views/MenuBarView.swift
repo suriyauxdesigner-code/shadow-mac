@@ -16,7 +16,7 @@ struct MenuBarView: View {
     @State private var confirmation: String?
     @FocusState private var focused: Bool
 
-    private var space: Space { Space(rawValue: spaceRaw) ?? .work }
+    private var space: Space { .work }
     private var today: Date { Calendar.current.startOfDay(for: .now) }
     private var todays: [TaskItem] {
         allTasks.filter { $0.spaceRaw == spaceRaw && $0.isPlanned(on: today) }
@@ -27,8 +27,6 @@ struct MenuBarView: View {
             HStack {
                 Text("Shadow").font(.sTitleM)
                 Spacer()
-                PillTabs(options: Space.allCases.map(\.rawValue), selection: $spaceRaw,
-                         title: { Space(rawValue: $0)?.title ?? $0 })
             }
 
             PillTabs(options: Kind.allCases, selection: $kind, title: { $0.rawValue })
@@ -74,7 +72,7 @@ struct MenuBarView: View {
                 Button("Quit") { NSApp.terminate(nil) }
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(width: 320)
         .onAppear { focused = true }
     }

@@ -24,10 +24,10 @@ struct Card<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             if title != nil || trailing != nil {
                 HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         if let title {
                             Text(title).font(.sBodyStrong).foregroundStyle(Theme.ink)
                         }
@@ -43,8 +43,8 @@ struct Card<Content: View>: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
         .shadow(color: .black.opacity(0.03), radius: 3, y: 1)
     }
 }
@@ -55,7 +55,7 @@ struct PageHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.sDisplay).tightTracking(26, percent: -1.5).foregroundStyle(Theme.ink)
+            Text(title).font(.sDisplay).tightTracking(22, percent: -1).foregroundStyle(Theme.ink)
             if let subtitle {
                 Text(subtitle).font(.sBodyS).foregroundStyle(Theme.gray)
             }
@@ -73,7 +73,7 @@ struct VerifiedBadge: View {
                 .font(.system(size: 10))
             Text(verified ? "Verified" : "Unverified").font(.sMicro)
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .frame(height: 20)
         .background(Capsule().fill(verified ? Theme.accentSoft : Theme.amberSoft))
         .foregroundStyle(verified ? Theme.accentText : Theme.amber)
@@ -93,7 +93,7 @@ struct QuoteBlock: View {
             RoundedRectangle(cornerRadius: 2)
                 .fill(verified ? Theme.accent : Theme.orange)
                 .frame(width: 3)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("“\(quote)”").font(.sBodyS).foregroundStyle(Theme.ink).textSelection(.enabled)
                 HStack(spacing: 8) {
                     if let page { Text("\(unit) \(page)").font(.sCaption).foregroundStyle(Theme.muted) }
@@ -129,7 +129,7 @@ struct EmptyState: View {
     var message: String
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 30, weight: .light)).foregroundStyle(Theme.muted)
             Text(title).font(.sTitleM).foregroundStyle(Theme.ink)
             Text(message).font(.sBodyS).foregroundStyle(Theme.gray).multilineTextAlignment(.center)
@@ -145,14 +145,14 @@ struct ErrorBanner: View {
     var onClose: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.red)
             Text(message).font(.sBodyS).foregroundStyle(Theme.ink).textSelection(.enabled)
             Spacer()
             Button { onClose() } label: { Image(systemName: "xmark").foregroundStyle(Theme.gray) }.buttonStyle(.plain)
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.redSoft))
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.redSoft))
     }
 }
 
@@ -179,7 +179,7 @@ func priorityColor(_ p: Priority) -> Color {
 struct PriorityMarks: View {
     var priority: Priority
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text(String(repeating: "▲", count: max(1, 4 - priority.rank)))
                 .font(.system(size: 8))
                 .foregroundStyle(priorityColor(priority))

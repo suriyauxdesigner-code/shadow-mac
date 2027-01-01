@@ -45,7 +45,7 @@ struct MeetingsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Meetings").font(.sTitleL)
@@ -66,10 +66,10 @@ struct MeetingsView: View {
                 speechStatus
                 searchField($search, "Search meetings").frame(maxWidth: .infinity)
             }
-            .padding(18)
+            .padding(16)
             Hairline()
             ScrollView {
-                LazyVStack(spacing: 6) {
+                LazyVStack(spacing: 8) {
                     if let current = recorder.current {
                         MeetingCard(meeting: current, selected: true, live: true)
                     }
@@ -102,7 +102,7 @@ struct MeetingsView: View {
         case .loading:
             HStack(spacing: 8) { Spinner(size: 12); Text("Loading speech model…").font(.sCaption).foregroundStyle(Theme.gray) }
         case .failed(let m):
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(m).font(.sCaption).foregroundStyle(Theme.amber)
                 Button("Try again") { Task { await speech.prepare() } }.buttonStyle(.shadowSecondarySmall)
             }
@@ -126,7 +126,7 @@ private struct MeetingCard: View {
     @State private var hover = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if live {
                     Circle().fill(Theme.red).frame(width: 7, height: 7)
@@ -150,10 +150,10 @@ private struct MeetingCard: View {
                 if !meeting.project.isEmpty { ProjectChip(name: meeting.project) }
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? Theme.soft2 : (hover ? Theme.soft : Theme.card)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(selected ? Theme.line2 : Theme.line, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? Theme.soft2 : (hover ? Theme.soft : Theme.card)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Theme.line2 : Theme.line, lineWidth: 1))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
     }
@@ -177,13 +177,13 @@ private struct LiveMeetingView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 16) {
                     ZStack {
                         Circle().fill(Theme.redSoft).frame(width: 64, height: 64)
                         Circle().fill(Theme.red).frame(width: 18, height: 18)
                     }
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         TextField("Meeting title", text: $meeting.title).textFieldStyle(.plain).font(.sDisplay)
                         TimelineView(.periodic(from: .now, by: 1)) { _ in
                             Text("Recording · \(formatClock(Date().timeIntervalSince(recorder.startedAt ?? Date())))\(meeting.appName.isEmpty ? "" : " · \(meeting.appName)")")
@@ -198,13 +198,13 @@ private struct LiveMeetingView: View {
                     Button { Task { await recorder.stop() } } label: { Label("Stop & write notes", systemImage: "stop.fill") }
                         .buttonStyle(.shadowPrimary)
                 }
-                HStack(spacing: 14) {
+                HStack(spacing: 16) {
                     levelCard(title: recorder.isMuted ? "You (muted)" : "You", level: recorder.level, color: Theme.accent)
                     levelCard(title: meeting.hasSystemAudio ? "Others in the call" : "Others (needs Screen Recording permission)",
                               level: recorder.othersLevel, color: Theme.blue)
                 }
                 RecordingControls(compact: false)
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .top, spacing: 16) {
                     Card("Live transcript", subtitle: "A quick draft while you talk. A more accurate pass runs when the meeting ends.") {
                         LiveTranscriptList(maxHeight: 360)
                     }
@@ -213,14 +213,14 @@ private struct LiveMeetingView: View {
                     }
                     .frame(width: 320)
                 }
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Image(systemName: "lock.shield").foregroundStyle(Theme.accentText)
                     Text("Audio is saved only on this Mac and transcribed by Whisper locally. Stops by itself when the call ends.")
                         .font(.sCaption).foregroundStyle(Theme.gray)
                 }
             }
             .padding(32)
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: 960, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
     }
@@ -331,7 +331,7 @@ struct MeetingDetailView: View {
             header
             Hairline()
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     statusBanner
                     switch tab {
                     case "Transcript": transcriptTab
@@ -344,8 +344,8 @@ struct MeetingDetailView: View {
                     default: notesTab
                     }
                 }
-                .padding(28)
-                .frame(maxWidth: 940, alignment: .leading)
+                .padding(32)
+                .frame(maxWidth: 960, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
             if player.duration > 0 {
@@ -371,9 +371,9 @@ struct MeetingDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     TextField("Meeting title", text: $meeting.title).textFieldStyle(.plain).font(.sDisplay)
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
                         Text(meeting.startedAt.formatted(date: .abbreviated, time: .shortened))
                         Text("·")
                         Text(formatDuration(meeting.duration))
@@ -382,13 +382,13 @@ struct MeetingDetailView: View {
                     .font(.sBodyS).foregroundStyle(Theme.gray)
                 }
                 Spacer()
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(Theme.muted)
                     TextField("Project", text: $meeting.project).textFieldStyle(.plain).font(.sBodyS).frame(width: 120)
                 }
                 .padding(.horizontal, 10).frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
                 moreMenu
             }
             PillTabs(options: tabs, selection: $tab, title: { $0 }, count: { t in
@@ -399,7 +399,7 @@ struct MeetingDetailView: View {
                 }
             })
         }
-        .padding(.horizontal, 28).padding(.top, 22).padding(.bottom, 14)
+        .padding(.horizontal, 28).padding(.top, 22).padding(.bottom, 16)
     }
 
     private var tabs: [String] {
@@ -432,8 +432,8 @@ struct MeetingDetailView: View {
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
         }
     }
 
@@ -478,14 +478,14 @@ struct MeetingDetailView: View {
             }
             if !n.actions.isEmpty {
                 Card("Action items", subtitle: "Add the ones that are yours to Tasks.") {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 12) {
                         ForEach(n.actions) { a in actionRow(a) }
                     }
                 }
             }
             if !n.decisions.isEmpty {
                 Card("Decisions", subtitle: "Save a decision to keep it with its evidence.") {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 12) {
                         ForEach(n.decisions) { d in
                             itemRow(d) {
                                 if d.savedID != nil {
@@ -500,12 +500,12 @@ struct MeetingDetailView: View {
             }
             if !n.points.isEmpty {
                 Card("Key points") {
-                    VStack(spacing: 10) { ForEach(n.points) { p in itemRow(p) { EmptyView() } } }
+                    VStack(spacing: 12) { ForEach(n.points) { p in itemRow(p) { EmptyView() } } }
                 }
             }
             if !n.questions.isEmpty {
                 Card("Open questions") {
-                    VStack(spacing: 10) { ForEach(n.questions) { q in itemRow(q) { EmptyView() } } }
+                    VStack(spacing: 12) { ForEach(n.questions) { q in itemRow(q) { EmptyView() } } }
                 }
             }
             Text("Written by \(n.model) on this Mac · \(n.createdAt.formatted(date: .abbreviated, time: .shortened)). Quotes are checked word for word against the transcript.")
@@ -524,8 +524,8 @@ struct MeetingDetailView: View {
 
     private func itemRow<Trailing: View>(_ item: MeetingItem, @ViewBuilder trailing: () -> Trailing) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                Circle().fill(Theme.line2).frame(width: 6, height: 6).padding(.top, 7)
+            HStack(alignment: .top, spacing: 12) {
+                Circle().fill(Theme.line2).frame(width: 6, height: 6).padding(.top, 8)
                 Text(item.text).font(.sBody).foregroundStyle(Theme.ink).textSelection(.enabled)
                 Spacer(minLength: 8)
                 trailing()
@@ -538,7 +538,7 @@ struct MeetingDetailView: View {
     private func actionRow(_ a: MeetingAction) -> some View {
         let added = a.taskID.flatMap { id in tasks.first { $0.id == id } }
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
                 Image(systemName: added?.isDone == true ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(added?.isDone == true ? Theme.accent : Theme.line2).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
@@ -560,9 +560,9 @@ struct MeetingDetailView: View {
     }
 
     private func quoteLine(_ q: String, time: Double?, verified: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
             RoundedRectangle(cornerRadius: 2).fill(verified ? Theme.accent : Theme.orange).frame(width: 3)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("“\(q)”").font(.sBodyS).foregroundStyle(Theme.gray).textSelection(.enabled)
                 HStack(spacing: 8) {
                     if let time {
@@ -576,9 +576,9 @@ struct MeetingDetailView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.soft))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.soft))
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -587,8 +587,8 @@ struct MeetingDetailView: View {
     private var speakers: [String] { Array(Set(meeting.transcript.map(\.speaker))).sorted() }
 
     private var transcriptTab: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
                 searchField($transcriptSearch, "Search transcript")
                 Spacer()
                 ForEach(speakers, id: \.self) { s in
@@ -674,25 +674,25 @@ struct MeetingDetailView: View {
     // MARK: Slides tab
 
     private var slidesTab: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 14)], spacing: 14) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 16)], spacing: 16) {
             ForEach(Array(meeting.slideFiles.enumerated()), id: \.offset) { index, name in
                 let url = meeting.folder.appendingPathComponent("slides").appendingPathComponent(name)
                 VStack(alignment: .leading, spacing: 8) {
                     if let image = NSImage(contentsOf: url) {
                         Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     Text("Slide \(index + 1)").font(.sCaptionStrong).foregroundStyle(Theme.gray)
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.card))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
                 .onTapGesture {
                     let text = index < meeting.slideText.count ? meeting.slideText[index] : ""
                     overlay?.present(width: 980) {
                         DialogFrame(title: "Slide \(index + 1)") {
                             ScrollView {
-                                VStack(alignment: .leading, spacing: 14) {
+                                VStack(alignment: .leading, spacing: 16) {
                                     if let image = NSImage(contentsOf: url) {
                                         Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                                             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -713,7 +713,7 @@ struct MeetingDetailView: View {
     // MARK: Player
 
     private var playerBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 16) {
             Button { player.toggle() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 12))
                     .foregroundStyle(Theme.bg).frame(width: 32, height: 32).background(Circle().fill(Theme.ink))
@@ -801,7 +801,7 @@ private struct RenameSpeakerDialog: View {
                     Button("Save", action: save).buttonStyle(.shadowPrimary).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .padding(.horizontal, 24).padding(.bottom, 22)
+            .padding(.horizontal, 24).padding(.bottom, 24)
         }
         .onAppear { name = initial }
     }

@@ -33,13 +33,13 @@ struct TaskDetailView: View {
             header
             Hairline()
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 24) {
                     TextField("Task title", text: $task.title, axis: .vertical)
                         .font(.sTitleL)
                         .textFieldStyle(.plain)
                         .lineLimit(1...4)
 
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 16) {
                         FieldRow(label: "Status", icon: "circle.dashed") {
                             ChoicePills(options: TaskStatus.allCases, selection: statusBinding, title: \.title, tint: statusColor)
                         }
@@ -74,7 +74,7 @@ struct TaskDetailView: View {
                             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                         }
                         FieldRow(label: "Project", icon: "folder") {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 TextField("No project", text: $task.project)
                                     .textFieldStyle(.shadow)
                                     .frame(maxWidth: 200)
@@ -92,13 +92,13 @@ struct TaskDetailView: View {
                         FieldRow(label: "Tags", icon: "number") {
                             VStack(alignment: .leading, spacing: 8) {
                                 if !task.tags.isEmpty {
-                                    FlowLayout(spacing: 6) {
+                                    FlowLayout(spacing: 8) {
                                         ForEach(task.tags, id: \.self) { tag in
                                             TagChip(tag: tag) { task.tags.removeAll { $0 == tag } }
                                         }
                                     }
                                 }
-                                HStack(spacing: 6) {
+                                HStack(spacing: 8) {
                                     TextField("Add tag", text: $newTag)
                                         .textFieldStyle(.shadow)
                                         .frame(maxWidth: 160)
@@ -142,7 +142,7 @@ struct TaskDetailView: View {
 
                     footer
                 }
-                .padding(22)
+                .padding(24)
             }
         }
         .background(Theme.card)
@@ -154,7 +154,7 @@ struct TaskDetailView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             StatusToggle(task: task)
             Text(task.isDone ? "Completed" : task.status.title)
                 .font(.sBodySStrong)
@@ -173,7 +173,7 @@ struct TaskDetailView: View {
                     .help("Close")
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .frame(height: 56)
     }
 
@@ -191,14 +191,14 @@ struct TaskDetailView: View {
                         Button { task.dueDate = nil } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).foregroundStyle(Theme.muted).help("Clear due date")
                     }
-                    HStack(spacing: 14) {
+                    HStack(spacing: 16) {
                         ShadowCheckbox(isOn: $task.dueHasTime, label: "Set a time")
                         ShadowCheckbox(isOn: $task.remind, label: "Remind me")
                     }
                     Text(task.remind ? (task.dueHasTime ? "You’ll get a Mac notification at the due time." : "You’ll get a Mac notification at 9:00 that day.") : "No reminder.")
                         .font(.sCaption).foregroundStyle(Theme.muted)
                 } else {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         quickDue("Today", 0)
                         quickDue("Tomorrow", 1)
                         quickDue("Next week", 7)
@@ -220,7 +220,7 @@ struct TaskDetailView: View {
     // MARK: Subtasks
 
     private var subtasks: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 SectionLabel(text: task.steps.isEmpty ? "Subtasks" : "Subtasks · \(task.doneSteps.count)/\(task.steps.count)")
                 Spacer()
@@ -236,7 +236,7 @@ struct TaskDetailView: View {
                 ProgressBar(value: task.subtaskProgress)
             }
             ForEach(Array(task.steps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
                     Button { toggleStep(index) } label: {
                         Image(systemName: task.doneSteps.contains(index) ? "checkmark.square.fill" : "square")
                             .foregroundStyle(task.doneSteps.contains(index) ? Theme.accent : Theme.muted)
@@ -259,9 +259,9 @@ struct TaskDetailView: View {
                     .font(.sBodyS)
                     .onSubmit(addStep)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(height: 34)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.soft))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.soft))
         }
     }
 
@@ -287,11 +287,11 @@ struct TaskDetailView: View {
     }
 
     private func fieldButtonLabel(_ text: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text(text).font(.sBodyS).foregroundStyle(Theme.ink)
             Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .frame(height: 28)
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.soft))
     }

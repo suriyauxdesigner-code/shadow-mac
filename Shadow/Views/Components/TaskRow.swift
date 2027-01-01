@@ -20,13 +20,13 @@ struct TaskRow: View {
             StatusToggle(task: task)
                 .padding(.top, 1)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(task.title)
                     .font(.sBody)
                     .strikethrough(task.isDone, color: Theme.muted)
                     .foregroundStyle(task.isDone ? Theme.muted : Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                FlowLayout(spacing: 6) {
+                FlowLayout(spacing: 8) {
                     PriorityBadge(priority: task.priority)
                     if task.status == .doing || task.status == .blocked { StatusBadge(status: task.status) }
                     DueChip(task: task)
@@ -73,7 +73,7 @@ struct TaskRow: View {
                 Image(systemName: "ellipsis").foregroundStyle(Theme.muted).frame(width: 22, height: 22)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .padding(.horizontal, 12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? Theme.soft2 : (hovering ? Theme.soft : .clear)))
         .contentShape(Rectangle())

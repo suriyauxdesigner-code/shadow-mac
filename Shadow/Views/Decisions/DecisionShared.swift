@@ -28,7 +28,7 @@ struct DecisionStatusIcon: View {
 struct StatusLabel: View {
     var status: DecisionStatus
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             DecisionStatusIcon(status: status, size: 12)
             Text(status.title).font(.sBodyS).foregroundStyle(Theme.ink)
         }
@@ -75,7 +75,7 @@ struct ImpactBars: View {
 struct LabelChip: View {
     var text: String
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Circle().fill(projectColor(text)).frame(width: 6, height: 6)
             Text(text).font(.sMicro).foregroundStyle(Theme.ink).lineLimit(1)
         }
@@ -151,7 +151,7 @@ struct PropertyRow<V: View>: View {
     var label: String
     @ViewBuilder var value: V
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 12) {
             Text(label).font(.sBodyS).foregroundStyle(Theme.gray).frame(width: 96, alignment: .leading)
             value
             Spacer(minLength: 0)
@@ -168,8 +168,8 @@ struct Panel<C: View>: View {
         VStack(alignment: .leading, spacing: 0) { content }
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
     }
 }
 

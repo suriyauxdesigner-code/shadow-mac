@@ -16,7 +16,8 @@ struct TasksView: View {
         var id: String { rawValue }
     }
 
-    @AppStorage("tasksLayout") private var layout = "list"
+    /// v2: Commitments are a list only (the board is gone).
+    private let layout = "list"
     @AppStorage("tasksSort") private var sortRaw = SortMode.smart.rawValue
     @State private var filter: Filter = .open
     @State private var search = ""
@@ -102,9 +103,10 @@ struct TasksView: View {
                 toolbar
                 if layout == "board" { board } else { list }
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 32)
+            .padding(.top, 24)
+            .frame(maxWidth: PageWidth.standard + 64, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             if let selected {
                 Rectangle().fill(Theme.line).frame(width: 1)
@@ -128,9 +130,9 @@ struct TasksView: View {
         let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: today) ?? today
         let doneWeek = spaceTasks.filter { $0.isDone && ($0.completedAt ?? .distantPast) >= weekAgo }.count
         let planned = open.filter { $0.isPlanned(on: today) }.reduce(0) { $0 + $1.estimateMinutes }
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline) {
-                PageHeader(title: "Tasks", subtitle: "Everything you need to do in your \(space.title) space")
+                PageHeader(title: "Commitments", subtitle: "What you promised, from meetings and your own notes. Copy any of them into Jira or Slack.")
                 if planned > 0 {
                     Chip(tint: Theme.accentText) {
                         Image(systemName: "clock").font(.system(size: 9))
@@ -153,7 +155,7 @@ struct TasksView: View {
 
     private var quickAdd: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent).font(.system(size: 16))
                 TextField("Add a task… e.g. “Review Pulse PRD !high *hard ~2h #review ^tomorrow”", text: $quick)
                     .textFieldStyle(.plain)
@@ -184,10 +186,10 @@ struct TasksView: View {
                     .buttonStyle(.shadowPrimarySmall)
                     .disabled(quick.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .frame(height: 50)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(quickFocused ? Theme.line2 : Theme.line, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(quickFocused ? Theme.line2 : Theme.line, lineWidth: 1))
             Text(TaskService.quickAddHint).font(.sCaption).foregroundStyle(Theme.muted).padding(.leading, 4)
         }
     }
@@ -233,38 +235,22 @@ struct TasksView: View {
             } label: {
                 Image(systemName: "arrow.up.arrow.down").font(.system(size: 12)).foregroundStyle(Theme.gray)
                     .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help("Sort: \(sortMode.rawValue)")
-            HStack(spacing: 2) {
-                layoutButton("list", icon: "list.bullet")
-                layoutButton("board", icon: "rectangle.split.3x1")
-            }
-            .padding(2)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.soft))
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.muted)
                 TextField("Search", text: $search).textFieldStyle(.plain).font(.sBodyS)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(width: 180, height: 30)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
         }
     }
 
-    private func layoutButton(_ value: String, icon: String) -> some View {
-        Button { layout = value } label: {
-            Image(systemName: icon).font(.system(size: 12))
-                .foregroundStyle(layout == value ? Theme.ink : Theme.muted)
-                .frame(width: 28, height: 26)
-                .background(RoundedRectangle(cornerRadius: 8).fill(layout == value ? Theme.card : .clear))
-        }
-        .buttonStyle(.plain)
-        .help(value == "list" ? "List" : "Board")
-    }
 
     // MARK: List (grouped)
 
@@ -301,12 +287,12 @@ struct TasksView: View {
                        message: "Add a task above, plan your day on Home, or add tasks from a document in the Library.")
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     ForEach(groups) { group in
                         let title = group.title
                         let tint = group.tint
                         let items = group.items
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 8) {
                                 Circle().fill(tint).frame(width: 7, height: 7)
                                 Text(title).font(.sBodySStrong).foregroundStyle(Theme.ink)
@@ -324,14 +310,14 @@ struct TasksView: View {
                                         TaskRow(task: task, selected: task.id == selectedID) { selectedID = task.id }
                                     }
                                 }
-                                .padding(6)
-                                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
-                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line, lineWidth: 1))
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
                             }
                         }
                     }
                 }
-                .padding(.bottom, 28)
+                .padding(.bottom, 32)
             }
         }
     }
@@ -350,7 +336,7 @@ struct TasksView: View {
 
     private var board: some View {
         let items = filtered
-        return HStack(alignment: .top, spacing: 14) {
+        return HStack(alignment: .top, spacing: 16) {
             ForEach(TaskStatus.allCases) { status in
                 let column = items.filter { $0.status == status }
                 BoardColumn(status: status, tasks: column, selectedID: selectedID,
@@ -376,7 +362,7 @@ struct BoardColumn: View {
     @State private var targeted = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: status.icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(statusColor(status))
                 Text(status.title).font(.sBodySStrong).foregroundStyle(Theme.ink)
@@ -403,10 +389,10 @@ struct BoardColumn: View {
                 .padding(.bottom, 12)
             }
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(targeted ? Theme.soft2 : Theme.soft))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(targeted ? statusColor(status).opacity(0.5) : .clear, lineWidth: 1.5))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(targeted ? Theme.soft2 : Theme.soft))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(targeted ? statusColor(status).opacity(0.5) : .clear, lineWidth: 1.5))
         .dropDestination(for: String.self) { items, _ in
             items.forEach(onDrop)
             return !items.isEmpty
@@ -438,7 +424,7 @@ struct BoardCard: View {
                     Text("\(task.doneSteps.count) of \(task.steps.count) subtasks").font(.sMicro).foregroundStyle(Theme.muted)
                 }
             }
-            FlowLayout(spacing: 6) {
+            FlowLayout(spacing: 8) {
                 DueChip(task: task)
                 DifficultyMeter(difficulty: task.difficulty, showLabel: false)
                 EstimateChip(minutes: task.estimateMinutes)
@@ -448,8 +434,8 @@ struct BoardCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(selected ? Theme.line2 : Theme.line, lineWidth: selected ? 1.5 : 1))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Theme.line2 : Theme.line, lineWidth: selected ? 1.5 : 1))
         .shadow(color: .black.opacity(0.04), radius: 3, y: 1)
         .contentShape(Rectangle())
     }

@@ -49,8 +49,8 @@ struct TodayView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .top, spacing: 20) {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(alignment: .top, spacing: 24) {
                     heroCard.frame(maxWidth: .infinity)
                     weekCard.frame(width: 400)
                 }
@@ -61,13 +61,13 @@ struct TodayView: View {
                 SetupChecklist()
                 HomeDecisions(space: space)
 
-                HStack(alignment: .top, spacing: 20) {
-                    VStack(spacing: 20) {
+                HStack(alignment: .top, spacing: 24) {
+                    VStack(spacing: 24) {
                         planCard
                         todayList
                     }
                     .frame(maxWidth: .infinity)
-                    VStack(spacing: 20) {
+                    VStack(spacing: 24) {
                         suggestionsCard
                         logCard
                         TodayExtras(space: space)
@@ -77,7 +77,7 @@ struct TodayView: View {
 
                 summaryCard
             }
-            .padding(28)
+            .pageFrame(PageWidth.standard)
         }
         .navActions(.focusPlan, perform: { planFocused = true })
         .shadowSheet(item: $weeklySheet, width: 620) { item in
@@ -106,7 +106,7 @@ struct TodayView: View {
                 Text("\(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide))) · \(space.title) space")
                     .font(.sBodyS).foregroundStyle(Theme.ink)
             }
-            .padding(.bottom, 18)
+            .padding(.bottom, 16)
             Group {
                 Text("\(greeting), Suriya.")
                 Text(headline2)
@@ -118,7 +118,7 @@ struct TodayView: View {
             .minimumScaleFactor(0.6)
             Text("\(plural(openInSpace, "open task")) · \(plural(docsInSpace, "document")) in your library · \(plural(entry?.logLines.count ?? 0, "log note")) today")
                 .font(.sBodyS).foregroundStyle(Theme.gray)
-                .padding(.top, 14)
+                .padding(.top, 16)
             HStack(spacing: 8) {
                 Button { planFocused = true } label: { Label("Plan your day", systemImage: "plus") }
                     .buttonStyle(.shadowPrimary)
@@ -129,12 +129,12 @@ struct TodayView: View {
                 Button { AppNav.shared.showPalette = true } label: { Label("Search", systemImage: "magnifyingglass") }
                     .buttonStyle(.shadowGhost)
             }
-            .padding(.top, 22)
+            .padding(.top, 24)
         }
-        .padding(28)
+        .padding(32)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
     }
 
     // Last 7 days of ticked tasks (Figma "Decision health" card style).
@@ -155,7 +155,7 @@ struct TodayView: View {
             HStack {
                 Text("This week").font(.sBodyS).foregroundStyle(Theme.gray)
                 Spacer()
-                Button("Achievements") { AppNav.shared.go(.wins) }
+                Button("Updates") { AppNav.shared.go(.updates) }
                     .buttonStyle(.plain)
                     .font(.sBodySStrong)
                     .foregroundStyle(Theme.accentText)
@@ -164,13 +164,13 @@ struct TodayView: View {
                 Text("\(total)").font(.custom("InstrumentSans-Medium", size: 44)).tightTracking(44, percent: -3).foregroundStyle(Theme.ink)
                 Text(total == 1 ? "task done in 7 days" : "tasks done in 7 days").font(.sBodyS).foregroundStyle(Theme.gray)
             }
-            .padding(.top, 10)
+            .padding(.top, 12)
             Spacer(minLength: 12)
-            HStack(alignment: .bottom, spacing: 10) {
+            HStack(alignment: .bottom, spacing: 12) {
                 ForEach(Array(counts.enumerated()), id: \.offset) { index, item in
-                    VStack(spacing: 6) {
+                    VStack(spacing: 8) {
                         Text("\(item.1)").font(.sCaption).foregroundStyle(Theme.gray)
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(item.1 == 0 ? Theme.accent.opacity(0.25) : Theme.accent)
                             .frame(height: item.1 == 0 ? 3 : max(10, CGFloat(item.1) / CGFloat(maxValue) * 90))
                         Text(index == counts.count - 1 ? "Today" : item.0).font(.sCaption).foregroundStyle(Theme.muted)
@@ -179,9 +179,9 @@ struct TodayView: View {
                 }
             }
         }
-        .padding(22)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.accentSoft))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.accentSoft))
     }
 
     // MARK: Plan
@@ -248,7 +248,7 @@ struct TodayView: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(task.title).font(.sBodyS).lineLimit(2)
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 PriorityBadge(priority: task.priority)
                                 DueChip(task: task)
                                 if let source = task.sourceTitle {
@@ -305,7 +305,7 @@ struct TodayView: View {
 
     private var summaryCard: some View {
         Card("End of day", subtitle: "A summary built only from your ticked tasks, open tasks and log notes.") {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button {
                     Task { await writeSummary() }
                 } label: {
@@ -332,7 +332,7 @@ struct TodayView: View {
                 Text(summary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+                    .padding(16)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
                 HStack {
                     Button("Copy summary") { copyToClipboard(summary) }

@@ -17,7 +17,7 @@ struct TodayExtras: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 24) {
             Card("Meetings today", trailing: {
                 if !recorder.isRecording {
                     Button { Task { await recorder.start(space: space) } } label: { Label("Record", systemImage: "record.circle") }

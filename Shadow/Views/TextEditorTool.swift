@@ -22,19 +22,19 @@ struct TextEditorTool: View {
     private struct GrammarReply: Decodable { var fixes: [GrammarFix]? }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 18) {
+        HStack(alignment: .top, spacing: 16) {
             Card("Your text", subtitle: "Paste or type. Shadow never sends it anywhere.", trailing: {
                 Text("\(text.split(whereSeparator: \.isWhitespace).count) words").font(.sCaption).foregroundStyle(Theme.muted)
             }) {
                 TextEditor(text: $text).editorBox(minHeight: 320)
                     .onChange(of: text) { checked = false }
-                FlowLayout(spacing: 6) {
+                FlowLayout(spacing: 8) {
                     Button { checkGrammar() } label: { Label("Check grammar", systemImage: "checkmark.seal") }.buttonStyle(.shadowPrimarySmall)
                     ForEach([WritingAction.rephrase, .shorter, .longer, .summarize]) { a in
                         Button { run(a) } label: { Label(a.title, systemImage: a.icon) }.buttonStyle(.shadowSecondarySmall)
                     }
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Text("Tone").font(.sCaption).foregroundStyle(Theme.muted)
                     ForEach(WritingAction.tones) { t in
                         Button(t.title) { run(t) }.buttonStyle(.shadowGhostSmall)
@@ -70,7 +70,7 @@ struct TextEditorTool: View {
     }
 
     private var fixesPane: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if fixes.isEmpty {
                 Label("No problems found.", systemImage: "checkmark.circle.fill").font(.sBodySStrong).foregroundStyle(Theme.accentText)
             } else {
@@ -80,14 +80,14 @@ struct TextEditorTool: View {
                 }
             }
             ForEach(fixes) { f in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
                         Text(f.original).font(.sBodyS).strikethrough().foregroundStyle(Theme.redText)
                         Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(Theme.muted)
                         Text(f.replacement).font(.sBodySStrong).foregroundStyle(Theme.accentText)
                     }
                     if !f.reason.isEmpty { Text(f.reason).font(.sCaption).foregroundStyle(Theme.gray) }
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         switch f.status {
                         case "accepted": Pill(text: "Accepted", color: Theme.accentText)
                         case "rejected": Pill(text: "Ignored", color: Theme.gray)
@@ -105,12 +105,12 @@ struct TextEditorTool: View {
     }
 
     private var resultPane: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(output.isEmpty ? " " : output).font(.sBody).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Button("Use this") { text = output; action = nil; output = "" }.buttonStyle(.shadowPrimarySmall).disabled(busy || output.isEmpty)
                 Button("Copy") { copyToClipboard(output) }.buttonStyle(.shadowSecondarySmall).disabled(output.isEmpty)
                 Button("Try again") { if let a = action { run(a) } }.buttonStyle(.shadowGhostSmall).disabled(busy)

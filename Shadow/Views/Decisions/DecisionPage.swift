@@ -20,8 +20,8 @@ struct DecisionPage: View {
         VStack(spacing: 0) {
             breadcrumb
             ScrollView {
-                HStack(alignment: .top, spacing: 18) {
-                    VStack(spacing: 14) {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(spacing: 16) {
                         banners
                         DecisionHero(decision: decision, all: all, meeting: meeting,
                                      onEdit: edit, onSupersede: supersede, onExport: export, onOpen: onOpen)
@@ -33,7 +33,7 @@ struct DecisionPage: View {
                         DecisionActivity(decision: decision)
                     }
                     .frame(maxWidth: .infinity)
-                    VStack(spacing: 14) {
+                    VStack(spacing: 16) {
                         DecisionProperties(decision: decision, all: all)
                         DecisionReviewCard(decision: decision)
                         DecisionConnections(decision: decision, all: all, onOpen: onOpen)
@@ -42,16 +42,16 @@ struct DecisionPage: View {
                     .frame(width: 320)
                 }
                 .padding(24)
-                .frame(maxWidth: 1240)
+                .frame(maxWidth: 1200)
                 .frame(maxWidth: .infinity)
             }
         }
     }
 
     private var breadcrumb: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Button(action: onBack) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
                     Text("Decisions")
                 }
@@ -198,9 +198,9 @@ struct Banner<Actions: View>: View {
             Spacer(minLength: 10)
             actions
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(soft))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(tint.opacity(0.25), lineWidth: 1))
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(soft))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(tint.opacity(0.25), lineWidth: 1))
     }
 }
 
@@ -228,7 +228,7 @@ private struct DecisionHero: View {
             Text(decision.displayTitle)
                 .font(.sDisplay).foregroundStyle(decision.title.isEmpty ? Theme.muted : Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 14)
+                .padding(.top, 16)
             if !decision.outcome.isEmpty {
                 Text(decision.outcome).font(.sBody).foregroundStyle(Theme.gray)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
@@ -249,8 +249,8 @@ private struct DecisionHero: View {
                     Text("How we got here ↓").font(.sCaptionStrong).foregroundStyle(Theme.ink)
                 }
                 .padding(.horizontal, 12).frame(height: 34)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.soft))
-                .padding(.top, 14)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.soft))
+                .padding(.top, 16)
             }
         }
     }
@@ -281,26 +281,26 @@ private struct DecisionWhy: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             }
             if !decision.context.isEmpty {
-                SmallCaps(text: "Background").padding(.top, 18)
+                SmallCaps(text: "Background").padding(.top, 16)
                 Text(decision.context).font(.sBodyS).foregroundStyle(Theme.gray).lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             }
             if !decision.beforeThis.isEmpty {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
                     Text("BEFORE THIS").font(.sMicro).foregroundStyle(Theme.orange)
                     Text(decision.beforeThis).font(.sCaption).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.amberSoft))
-                .padding(.top, 14)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.amberSoft))
+                .padding(.top, 16)
             }
             let options = decision.rejected
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 SmallCaps(text: "Alternatives")
                 Text("· \(options.count + 1) considered").font(.sCaption).foregroundStyle(Theme.muted)
             }
-            .padding(.top, 18)
+            .padding(.top, 16)
             VStack(spacing: 8) {
                 AlternativeRow(letter: "A", title: decision.displayTitle, note: decision.outcome, chosen: true)
                 ForEach(Array(options.enumerated()), id: \.element.id) { i, alt in
@@ -361,7 +361,7 @@ private struct DecisionEvidence: View {
                 Button(action: onFind) { Label("Find", systemImage: "sparkle.magnifyingglass") }.buttonStyle(.shadowSecondarySmall)
                 Button(action: onAdd) { Label("Add", systemImage: "plus") }.buttonStyle(.shadowSecondarySmall)
             }
-            if let m = meeting { decidedIn(m).padding(.top, 14) }
+            if let m = meeting { decidedIn(m).padding(.top, 16) }
 
             if ev.isEmpty {
                 Text("No evidence yet. Add a quote, or let Shadow find passages in your meetings and documents. Each quote is checked word for word.")
@@ -375,26 +375,26 @@ private struct DecisionEvidence: View {
                     Text(spoken.allSatisfy(\.verified) ? "Transcript · verified" : "Transcript").font(.sMicro).foregroundStyle(Theme.gray)
                         .padding(.horizontal, 7).frame(height: 18).background(Capsule().fill(Theme.soft))
                 }
-                .padding(.top, 18)
-                VStack(alignment: .leading, spacing: 14) {
+                .padding(.top, 16)
+                VStack(alignment: .leading, spacing: 16) {
                     ForEach(spoken) { e in spokenRow(e) }
                 }
-                .padding(.top, 10)
+                .padding(.top, 12)
             }
 
             if !written.isEmpty {
-                Text("From documents and notes").font(.sBodySStrong).padding(.top, 18)
-                VStack(spacing: 10) {
+                Text("From documents and notes").font(.sBodySStrong).padding(.top, 16)
+                VStack(spacing: 12) {
                     ForEach(written) { e in writtenRow(e) }
                 }
-                .padding(.top, 10)
+                .padding(.top, 12)
             }
 
             let sources = sourceList(ev)
             if !sources.isEmpty {
                 Hairline().padding(.top, 16)
                 SmallCaps(text: "Sources").padding(.top, 12)
-                VStack(spacing: 6) {
+                VStack(spacing: 8) {
                     ForEach(sources) { s in
                         HStack(spacing: 8) {
                             Image(systemName: s.kind == "meeting" ? "waveform" : "doc.text").font(.system(size: 11)).foregroundStyle(Theme.gray)
@@ -404,7 +404,7 @@ private struct DecisionEvidence: View {
                         }
                     }
                 }
-                .padding(.top, 6)
+                .padding(.top, 8)
                 let fielded = ev.filter { ($0.field ?? "").isEmpty == false }
                 if !fielded.isEmpty {
                     Button { showFields.toggle() } label: {
@@ -412,7 +412,7 @@ private struct DecisionEvidence: View {
                     }
                     .buttonStyle(.plain).padding(.top, 8)
                     if showFields {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             ForEach(fielded) { e in
                                 HStack(alignment: .top, spacing: 8) {
                                     Text((e.field ?? "").capitalized).font(.sCaptionStrong).frame(width: 90, alignment: .leading)
@@ -420,7 +420,7 @@ private struct DecisionEvidence: View {
                                 }
                             }
                         }
-                        .padding(.top, 6)
+                        .padding(.top, 8)
                     }
                 }
             }
@@ -452,18 +452,18 @@ private struct DecisionEvidence: View {
                 }
             }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.soft))
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
     }
 
     private func spokenRow(_ e: EvidenceLink) -> some View {
         let m = e.sourceID.flatMap { id in meetings.first { $0.id == id } }
         let speaker = e.speaker ?? "Speaker"
         let key = e.id.uuidString
-        return HStack(alignment: .top, spacing: 10) {
+        return HStack(alignment: .top, spacing: 12) {
             PersonAvatar(name: speaker, size: 26)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
                     Text(speaker).font(.sBodySStrong)
                     if let t = e.time {
                         Button {
@@ -492,7 +492,7 @@ private struct DecisionEvidence: View {
     }
 
     private func writtenRow(_ e: EvidenceLink) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: e.kind == "note" ? "note.text" : "doc.text").font(.system(size: 11)).foregroundStyle(Theme.gray)
                 Text(e.sourceTitle).font(.sBodySStrong).lineLimit(1)
@@ -554,14 +554,14 @@ private struct DecisionStory: View {
                             step(d, isLast: i == chain.count - 1)
                         }
                     }
-                    .padding(.top, 14)
+                    .padding(.top, 16)
                 }
                 if !sameTopic.isEmpty {
-                    SmallCaps(text: "Also on this topic").padding(.top, 14)
+                    SmallCaps(text: "Also on this topic").padding(.top, 16)
                     VStack(spacing: 4) {
                         ForEach(sameTopic) { d in
                             Button { onOpen(d.id) } label: {
-                                HStack(spacing: 10) {
+                                HStack(spacing: 12) {
                                     Text(d.decidedAt.formatted(.dateTime.day().month(.abbreviated))).font(.sCaption).foregroundStyle(Theme.muted).frame(width: 52, alignment: .leading)
                                     DecisionStatusIcon(status: d.status, size: 11)
                                     MonoID(text: d.displayID)
@@ -573,7 +573,7 @@ private struct DecisionStory: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 8)
                 }
             }
         }
@@ -596,7 +596,7 @@ private struct DecisionStory: View {
                 if !isLast { Rectangle().fill(Theme.line).frame(width: 1.5).frame(maxHeight: .infinity) }
             }
             .frame(width: 12)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     MonoID(text: d.displayID)
                     Text(d.displayTitle).font(.sBodySStrong).foregroundStyle(Theme.ink).lineLimit(2)
@@ -606,14 +606,14 @@ private struct DecisionStory: View {
                             .background(Capsule().fill(Theme.card))
                     }
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     DecisionStatusIcon(status: d.status, size: 10)
                     Text(d.status.title).font(.sCaption).foregroundStyle(Theme.muted)
                     if !d.outcome.isEmpty { Text(d.outcome).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1) }
                 }
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(current ? Theme.accentSoft : .clear))
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 8).fill(current ? Theme.accentSoft : .clear))
             .contentShape(Rectangle())
             .onTapGesture { if !current { onOpen(d.id) } }
         }
@@ -648,12 +648,12 @@ private struct DecisionAssumptions: View {
             let list = decision.assumptions
             if list.isEmpty {
                 Text("What has to stay true for this to be right? Add it so Shadow can flag the decision when it changes.")
-                    .font(.sCaption).foregroundStyle(Theme.muted).padding(.top, 10)
+                    .font(.sCaption).foregroundStyle(Theme.muted).padding(.top, 12)
             }
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 ForEach(list) { a in assumptionRow(a) }
             }
-            .padding(.top, 10)
+            .padding(.top, 12)
             TextField("Add an assumption and press Return", text: $newText).textFieldStyle(.shadow).padding(.top, 8)
                 .onSubmit {
                     let t = newText.trimmingCharacters(in: .whitespaces)
@@ -662,7 +662,7 @@ private struct DecisionAssumptions: View {
                     decision.log(DecisionChange(kind: "change", field: "Assumption", newValue: t))
                     newText = ""
                 }
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 outcomeBox("Expected", text: $decision.expected, placeholder: "What should happen")
                 outcomeBox("Actual", text: $decision.actual, placeholder: "Not measured yet")
             }
@@ -680,7 +680,7 @@ private struct DecisionAssumptions: View {
     }
 
     private func assumptionRow(_ a: Assumption) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Button {
                 var list = decision.assumptions
                 guard let i = list.firstIndex(where: { $0.id == a.id }) else { return }
@@ -707,7 +707,7 @@ private struct DecisionAssumptions: View {
     private func color(_ s: String) -> Color { s == "changed" ? Theme.orange : (s == "unknown" ? Theme.gray : Theme.accentText) }
 
     private func outcomeBox(_ title: String, text: Binding<String>, placeholder: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.sCaption).foregroundStyle(Theme.muted)
             TextField(placeholder, text: text, axis: .vertical).textFieldStyle(.plain).font(.sBodyS).lineLimit(1...3)
         }
@@ -752,7 +752,7 @@ private struct DecisionActivity: View {
                 Button("Comment", action: post).buttonStyle(.shadowPrimarySmall)
                     .disabled(comment.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(.top, 14)
+            .padding(.top, 16)
         }
     }
 
@@ -765,7 +765,7 @@ private struct DecisionActivity: View {
 
     @ViewBuilder private func entry(_ e: DecisionChange) -> some View {
         if e.kind == "comment" {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     PersonAvatar(name: e.who, size: 20)
                     Text(e.who).font(.sBodySStrong)
@@ -775,8 +775,8 @@ private struct DecisionActivity: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
             }
         } else {
-            HStack(alignment: .top, spacing: 10) {
-                Circle().fill(e.kind == "capture" ? Theme.accent : Theme.line2).frame(width: 7, height: 7).padding(.top, 6)
+            HStack(alignment: .top, spacing: 12) {
+                Circle().fill(e.kind == "capture" ? Theme.accent : Theme.line2).frame(width: 7, height: 7).padding(.top, 8)
                 Text(e.who).font(.sBodySStrong)
                 Text(describe(e)).font(.sBodyS).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
                 Spacer()
@@ -841,14 +841,14 @@ private struct DecisionProperties: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 6) { ImpactBars(impact: decision.impact); Text(decision.impact.title).font(.sBodyS) }
+                    HStack(spacing: 8) { ImpactBars(impact: decision.impact); Text(decision.impact.title).font(.sBodyS) }
                 }
             }
             PropertyRow(label: "Owner") {
                 if decision.decidedBy.isEmpty {
                     Text("Not set").font(.sBodyS).foregroundStyle(Theme.muted)
                 } else {
-                    HStack(spacing: 6) { PersonAvatar(name: decision.decidedBy, size: 18); Text(decision.decidedBy).font(.sBodyS).lineLimit(1) }
+                    HStack(spacing: 8) { PersonAvatar(name: decision.decidedBy, size: 18); Text(decision.decidedBy).font(.sBodyS).lineLimit(1) }
                 }
             }
             PropertyRow(label: "Review") {
@@ -904,13 +904,13 @@ private struct DecisionReviewCard: View {
                         Text(r.formatted(.dateTime.month(.abbreviated)).uppercased()).font(.sMicro).foregroundStyle(Color.white.opacity(0.6))
                     }
                     .frame(width: 46, height: 46)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.1)))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1)))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(dueText(r)).font(.sBodyStrong).foregroundStyle(.white)
                         Text("Shadow reminds you in the Inbox").font(.sCaption).foregroundStyle(Color.white.opacity(0.6))
                     }
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Button("Still holds") {
                         decision.log(DecisionChange(kind: "review", text: "Reviewed: still holds"))
                         decision.reviewDate = Calendar.current.date(byAdding: .month, value: 3, to: Date())
@@ -932,7 +932,7 @@ private struct DecisionReviewCard: View {
                 }
             } else {
                 Text("No review date. Pick when to check this still holds.").font(.sCaption).foregroundStyle(Color.white.opacity(0.7))
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     ForEach([1, 3, 6], id: \.self) { m in
                         Button("In \(m) month\(m == 1 ? "" : "s")") {
                             decision.reviewDate = Calendar.current.date(byAdding: .month, value: m, to: Date())
@@ -943,9 +943,9 @@ private struct DecisionReviewCard: View {
                 }
             }
         }
-        .padding(18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(light: 0x111827, dark: 0x0B0F16)))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(light: 0x111827, dark: 0x0B0F16)))
     }
 
     private func dueText(_ r: Date) -> String {

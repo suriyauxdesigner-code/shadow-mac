@@ -6,8 +6,95 @@ import SwiftData
 /// recording pill and the global quick-capture box.
 final class ShadowPanel: NSPanel {
     var allowsKey = false
+    /// Name used to remember where this panel was dragged ("pill", "prompt", "hud", "capture").
+    var positionID = ""
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
+}
+
+// MARK: - Moving floating panels
+
+/// Remembers where each floating panel was dragged, per display.
+enum PanelPositions {
+    static func screenKey(_ screen: NSScreen) -> String {
+        let n = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue ?? 0
+        return "\(n)-\(Int(screen.frame.width))x\(Int(screen.frame.height))"
+    }
+    private static func key(_ id: String, _ screen: NSScreen) -> String { "panelPos.\(id).\(screenKey(screen))" }
+
+    static func saved(_ id: String, on screen: NSScreen) -> NSPoint? {
+        guard let s = UserDefaults.standard.string(forKey: key(id, screen)) else { return nil }
+        let p = NSPointFromString(s)
+        return p == .zero ? nil : p
+    }
+
+    static func save(_ panel: ShadowPanel) {
+        guard !panel.positionID.isEmpty, let screen = panel.screen ?? NSScreen.main else { return }
+        UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: key(panel.positionID, screen))
+    }
+
+    static func resetAll() {
+        for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("panelPos.") {
+            UserDefaults.standard.removeObject(forKey: k)
+        }
+    }
+
+    /// Keeps a frame fully inside the visible area (clear of the menu bar and Dock).
+    static func clamp(_ frame: NSRect, in visible: NSRect) -> NSRect {
+        var f = frame
+        f.origin.x = min(max(f.origin.x, visible.minX + 4), visible.maxX - f.width - 4)
+        f.origin.y = min(max(f.origin.y, visible.minY + 4), visible.maxY - f.height - 4)
+        return f
+    }
+
+    /// Within 24 pt of an edge, settle 12 pt from it.
+    static func snap(_ frame: NSRect, in visible: NSRect) -> NSRect {
+        var f = clamp(frame, in: visible)
+        let gap: CGFloat = 12, reach: CGFloat = 24
+        if f.minX - visible.minX < reach { f.origin.x = visible.minX + gap }
+        if visible.maxX - f.maxX < reach { f.origin.x = visible.maxX - f.width - gap }
+        if f.minY - visible.minY < reach { f.origin.y = visible.minY + gap }
+        if visible.maxY - f.maxY < reach { f.origin.y = visible.maxY - f.height - gap }
+        return f
+    }
+}
+
+/// Put behind a panel's content: dragging any empty area moves the panel; a click without movement
+/// calls `onClick`. Buttons above it keep working as buttons.
+struct PanelDragArea: NSViewRepresentable {
+    var onClick: (() -> Void)? = nil
+
+    func makeNSView(context: Context) -> DragView { DragView() }
+    func updateNSView(_ view: DragView, context: Context) { view.onClick = onClick }
+
+    final class DragView: NSView {
+        var onClick: (() -> Void)?
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            let start = NSEvent.mouseLocation
+            let origin = window.frame.origin
+            var moved = false
+            while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+                let now = NSEvent.mouseLocation
+                let dx = now.x - start.x, dy = now.y - start.y
+                if !moved && hypot(dx, dy) > 3 { moved = true }
+                if moved { window.setFrameOrigin(NSPoint(x: origin.x + dx, y: origin.y + dy)) }
+                if next.type == .leftMouseUp { break }
+            }
+            if moved {
+                if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+                    let snapped = PanelPositions.snap(window.frame, in: visible)
+                    window.setFrame(snapped, display: true, animate: true)
+                }
+                if let panel = window as? ShadowPanel { PanelPositions.save(panel) }
+            } else {
+                onClick?()
+            }
+        }
+    }
 }
 
 @MainActor
@@ -31,7 +118,9 @@ final class FloatingPanels {
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        panel.isMovableByWindowBackground = true
+        panel.isMovableByWindowBackground = false
+        // Left out of screen shares and recordings unless the user turns that off.
+        panel.sharingType = (UserDefaults.standard.object(forKey: "overlaysHiddenFromShares") as? Bool ?? true) ? .none : .readOnly
         let root = content()
             .font(.sBody)
             .foregroundStyle(Theme.ink)
@@ -43,11 +132,36 @@ final class FloatingPanels {
         return panel
     }
 
-    private func place(_ panel: NSPanel, top: CGFloat, centered: Bool = true, right: CGFloat? = nil) {
-        guard let screen = NSScreen.main?.visibleFrame else { return }
+    /// Puts a panel where it was last dragged on this display, or at its default spot.
+    private func place(_ panel: ShadowPanel, top: CGFloat, centered: Bool = true, right: CGFloat? = nil, bottom: CGFloat? = nil) {
+        guard let screen = NSScreen.main else { return }
+        let visible = screen.visibleFrame
         let size = panel.frame.size
-        let x = right.map { screen.maxX - size.width - $0 } ?? (screen.midX - size.width / 2)
-        panel.setFrameOrigin(NSPoint(x: x, y: screen.maxY - size.height - top))
+        if let saved = PanelPositions.saved(panel.positionID, on: screen) {
+            panel.setFrame(PanelPositions.clamp(NSRect(origin: saved, size: size), in: visible), display: false)
+            return
+        }
+        let x = right.map { visible.maxX - size.width - $0 } ?? (visible.midX - size.width / 2)
+        let y = bottom.map { visible.minY + $0 } ?? (visible.maxY - size.height - top)
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+
+    /// Settings → Meetings & recording → Reset positions.
+    func resetPositions() {
+        PanelPositions.resetAll()
+        if let pill, pill.isVisible { place(pill, top: 10, right: 16) }
+        if let prompt, prompt.isVisible { place(prompt, top: 12, right: 16) }
+        if let hud, hud.isVisible { place(hud, top: 0, bottom: 70) }
+    }
+
+    /// Fades the pill when the mouse isn't near it (Settings option).
+    func setPillHover(_ inside: Bool) {
+        guard let pill else { return }
+        let fades = UserDefaults.standard.object(forKey: "pillFades") as? Bool ?? true
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.2
+            pill.animator().alphaValue = (inside || !fades) ? 1 : 0.4
+        }
     }
 
     // MARK: Dictation HUD
@@ -56,10 +170,16 @@ final class FloatingPanels {
         if hud == nil {
             hud = makePanel(size: NSSize(width: 360, height: 84), key: false) { DictationHUD() }
             hud?.ignoresMouseEvents = false
+            hud?.positionID = "hud"
         }
         guard let hud else { return }
-        if let screen = NSScreen.main?.visibleFrame {
-            hud.setFrameOrigin(NSPoint(x: screen.midX - 180, y: screen.minY + 70))
+        let follow = UserDefaults.standard.bool(forKey: "hudFollowsField")
+        if follow, let caret = TextInserter.caretRect(), let screen = NSScreen.screens.first(where: { $0.frame.contains(caret.origin) }) ?? NSScreen.main {
+            // Just below the text you're typing into.
+            let frame = NSRect(x: caret.minX - 24, y: caret.minY - hud.frame.height - 8, width: hud.frame.width, height: hud.frame.height)
+            hud.setFrame(PanelPositions.clamp(frame, in: screen.visibleFrame), display: false)
+        } else {
+            place(hud, top: 0, bottom: 70)
         }
         hud.orderFrontRegardless()
     }
@@ -72,6 +192,7 @@ final class FloatingPanels {
         promptApp = appName
         prompt?.orderOut(nil)
         prompt = makePanel(size: NSSize(width: 400, height: 132), key: false) { MeetingPromptView(appName: appName) }
+        prompt?.positionID = "prompt"
         if let prompt {
             place(prompt, top: 12, right: 16)
             prompt.orderFrontRegardless()
@@ -84,10 +205,14 @@ final class FloatingPanels {
 
     func showRecordingPill() {
         guard UserDefaults.standard.object(forKey: "meetingPill") as? Bool ?? true else { return }
-        if pill == nil { pill = makePanel(size: NSSize(width: 300, height: 56), key: false) { RecordingPill() } }
+        if pill == nil {
+            pill = makePanel(size: NSSize(width: 300, height: 56), key: false) { RecordingPill() }
+            pill?.positionID = "pill"
+        }
         if let pill {
             place(pill, top: 10, right: 16)
             pill.orderFrontRegardless()
+            setPillHover(false)
         }
     }
 
@@ -96,16 +221,20 @@ final class FloatingPanels {
         pill = nil
     }
 
-    /// Grows the pill into the live panel (top-right corner stays put).
+    /// Grows the pill into the live panel towards free space: the pill's corner nearest the
+    /// screen corner stays put, so a pill at the bottom-left opens up and to the right.
     func resizePill(expanded: Bool) {
         guard let pill else { return }
         let size = expanded ? NSSize(width: 400, height: 520) : NSSize(width: 300, height: 56)
-        var frame = pill.frame
-        let top = frame.maxY
-        let right = frame.maxX
-        frame.size = size
-        frame.origin = NSPoint(x: right - size.width, y: top - size.height)
-        pill.setFrame(frame, display: true, animate: true)
+        let old = pill.frame
+        let visible = (pill.screen ?? NSScreen.main)?.visibleFrame ?? old
+        let anchorRight = old.midX > visible.midX
+        let anchorTop = old.midY > visible.midY
+        var frame = NSRect(origin: .zero, size: size)
+        frame.origin.x = anchorRight ? old.maxX - size.width : old.minX
+        frame.origin.y = anchorTop ? old.maxY - size.height : old.minY
+        pill.setFrame(PanelPositions.clamp(frame, in: visible), display: true, animate: true)
+        if !expanded { PanelPositions.save(pill) }
     }
 
     // MARK: Quick capture
@@ -114,6 +243,7 @@ final class FloatingPanels {
         if let capture, capture.isVisible { hideQuickCapture(); return }
         capture?.orderOut(nil)
         capture = makePanel(size: NSSize(width: 600, height: 230), key: true) { QuickCaptureView() }
+        capture?.positionID = "capture"
         guard let capture else { return }
         place(capture, top: 140)
         capture.makeKeyAndOrderFront(nil)
@@ -126,11 +256,13 @@ final class FloatingPanels {
 // MARK: - Panel views
 
 private struct PanelCard<C: View>: View {
+    var onClick: (() -> Void)? = nil
     @ViewBuilder var content: C
     var body: some View {
         content
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .background(PanelDragArea(onClick: onClick))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
             .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
             .padding(8)
     }
@@ -173,9 +305,9 @@ private struct DictationHUD: View {
 
     var body: some View {
         PanelCard {
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 icon
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.sBodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
                     Text(subtitle).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(2)
                 }
@@ -281,8 +413,10 @@ private struct RecordingPill: View {
     @State private var pinned = false
     @State private var collapseTask: Task<Void, Never>?
 
+    @AppStorage("pillHoverOpens") private var hoverOpens = false
+
     var body: some View {
-        PanelCard {
+        PanelCard(onClick: { pinned = !expanded; setExpanded(!expanded) }) {
             VStack(alignment: .leading, spacing: 0) {
                 topRow
                     .frame(height: 40)
@@ -312,11 +446,13 @@ private struct RecordingPill: View {
                     .transition(.opacity)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.bottom, expanded ? 14 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .onHover { inside in
+            FloatingPanels.shared.setPillHover(inside)
+            guard hoverOpens else { return }
             if inside {
                 collapseTask?.cancel()
                 if !expanded { setExpanded(true) }
@@ -331,7 +467,7 @@ private struct RecordingPill: View {
     }
 
     private var topRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Circle().fill(recorder.isPaused ? Theme.orange : Theme.red).frame(width: 8, height: 8)
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Text(recorder.isPaused ? "Paused" : formatClock(Date().timeIntervalSince(recorder.startedAt ?? Date())))
@@ -356,9 +492,10 @@ private struct RecordingPill: View {
             }
             .buttonStyle(.plain)
             .help("Stop and write notes")
+            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+                .help(expanded ? "Close the live panel" : "Open the live panel · drag anywhere to move")
         }
-        .contentShape(Rectangle())
-        .onTapGesture { pinned.toggle(); setExpanded(true) }
     }
 
     private func setExpanded(_ value: Bool) {
@@ -404,7 +541,7 @@ private struct QuickCaptureView: View {
                         .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .padding(18)
+            .padding(16)
         }
         .onAppear { focused = true }
         .onExitCommand { FloatingPanels.shared.hideQuickCapture() }

@@ -293,9 +293,9 @@ private struct ModalLayer: View {
                 .frame(maxHeight: max(200, container.height - 60))
                 // Hug the content: short dialogs stay short, long sheets stop at the window height and scroll.
                 .fixedSize(horizontal: false, vertical: true)
-                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.card))
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.line, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
                 .shadow(color: .black.opacity(0.18), radius: 30, y: 14)
         }
         .frame(width: container.width, height: container.height)
@@ -358,9 +358,9 @@ private struct PopupCard<C: View>: View {
         }
         .scrollIndicators(contentHeight > maxHeight ? .automatic : .never)
         .frame(height: min(max(contentHeight, 1), maxHeight))
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1))
         .shadow(color: .black.opacity(0.14), radius: 18, y: 8)
     }
 }
@@ -388,14 +388,14 @@ struct ConfirmDialog: View {
     var onConfirm: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 16) {
                 Image(systemName: destructive ? "exclamationmark.triangle.fill" : "questionmark.circle.fill")
                     .font(.system(size: 18))
                     .foregroundStyle(destructive ? Theme.redText : Theme.accentText)
                     .frame(width: 38, height: 38)
                     .background(Circle().fill(destructive ? Theme.redSoft : Theme.accentSoft))
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(title).font(.sTitleM).foregroundStyle(Theme.ink)
                     Text(message).font(.sBodyS).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
                 }
@@ -423,7 +423,7 @@ struct PromptDialog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.sTitleM).foregroundStyle(Theme.ink)
                 Text(message).font(.sBodyS).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
             }
@@ -459,7 +459,7 @@ struct DialogFrame<Content: View, Footer: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.sTitleL).foregroundStyle(Theme.ink)
                     if let subtitle { Text(subtitle).font(.sBodyS).foregroundStyle(Theme.gray) }
                 }

@@ -4,21 +4,22 @@ import AppKit
 
 enum SidebarItem: String, Hashable, CaseIterable {
     case today, inbox, tasks, planner, meetings, library, notes
-    case decisions, ask
+    case decisions, ask, updates
     case feedback, wins, tools, dictation, screenshots, evidence
     case settings
 
     var title: String {
         switch self {
-        case .today: return "Home"
+        case .today: return "Today"
         case .inbox: return "Inbox"
-        case .tasks: return "Tasks"
+        case .tasks: return "Commitments"
         case .planner: return "Planner"
         case .meetings: return "Meetings"
         case .library: return "Library"
         case .notes: return "Notes"
         case .decisions: return "Decisions"
         case .ask: return "Ask"
+        case .updates: return "Updates"
         case .feedback: return "Feedback tracker"
         case .wins: return "Achievements"
         case .tools: return "Writing tools"
@@ -31,15 +32,16 @@ enum SidebarItem: String, Hashable, CaseIterable {
 
     var icon: String {
         switch self {
-        case .today: return "house"
+        case .today: return "sun.max"
         case .inbox: return "tray"
-        case .tasks: return "checklist"
+        case .tasks: return "checkmark.circle"
         case .planner: return "calendar"
         case .meetings: return "waveform"
         case .library: return "books.vertical"
         case .notes: return "note.text"
         case .decisions: return "signpost.right.and.left"
         case .ask: return "sparkle.magnifyingglass"
+        case .updates: return "text.badge.star"
         case .feedback: return "bubble.left.and.text.bubble.right"
         case .wins: return "trophy"
         case .tools: return "wand.and.stars"
@@ -50,9 +52,13 @@ enum SidebarItem: String, Hashable, CaseIterable {
         }
     }
 
-    static let main: [SidebarItem] = [.today, .inbox, .decisions, .meetings, .library, .ask]
-    static let work: [SidebarItem] = [.tasks, .planner, .notes]
-    static let toolItems: [SidebarItem] = [.tools, .dictation, .screenshots, .feedback, .wins, .evidence]
+    /// v2: six pages in job order. Older items still route somewhere sensible (see RootView.detail).
+    static let main: [SidebarItem] = [.today, .meetings, .tasks, .decisions, .ask, .updates]
+    static let work: [SidebarItem] = []
+    static let toolItems: [SidebarItem] = []
+
+    /// ⌘1–⌘6
+    var shortcutIndex: Int? { Self.main.firstIndex(of: self).map { $0 + 1 } }
 }
 
 enum PendingAction: Equatable {
@@ -64,7 +70,11 @@ enum PendingAction: Equatable {
 @Observable
 final class AppNav {
     static let shared = AppNav()
-    var selection: SidebarItem = .today
+    var selection: SidebarItem = .today {
+        didSet { if selection != .settings { lastPage = selection } }
+    }
+    /// Where "Back to Shadow" returns from Settings.
+    var lastPage: SidebarItem = .today
     var pending: PendingAction?
     /// Text to drop into the next screen's search box (from ⌘K or a project in the sidebar).
     var searchSeed: String?
@@ -85,26 +95,43 @@ final class AppNav {
     }
 }
 
+/// ⌘1–⌘6 jump between the six pages; ⌘N opens the capture box.
+struct PageShortcuts: View {
+    var body: some View {
+        ZStack {
+            ForEach(SidebarItem.main, id: \.self) { item in
+                Button("") { AppNav.shared.go(item) }
+                    .keyboardShortcut(KeyEquivalent(Character(String(item.shortcutIndex ?? 0))), modifiers: .command)
+            }
+            Button("") { FloatingPanels.shared.toggleQuickCapture() }
+                .keyboardShortcut("n", modifiers: .command)
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+}
+
 var appVersion: String {
     let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     return "v\(v)"
 }
 
 struct RootView: View {
-    @AppStorage("currentSpace") private var spaceRaw = Space.work.rawValue
     @State private var nav = AppNav.shared
 
-    private var space: Space { Space(rawValue: spaceRaw) ?? .work }
+    /// v2 is work-only; older Personal/Study items were moved into Work at startup.
+    private let space: Space = .work
 
     var body: some View {
         HStack(spacing: 0) {
-            SidebarView(space: space, spaceRaw: $spaceRaw)
-                .frame(width: 248)
+            SidebarView(space: space)
+                .frame(width: 232)
             Rectangle().fill(Theme.line).frame(width: 1)
             VStack(spacing: 0) {
-                TopBar(title: nav.selection.title)
+                TopBar()
                 detail
-                    .id("\(spaceRaw)-\(nav.selection.rawValue)")
+                    .id(nav.selection.rawValue)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Theme.canvas)
@@ -115,27 +142,26 @@ struct RootView: View {
         .shadowSheet(isPresented: $nav.showPalette, width: 620) {
             CommandPalette(space: space)
         }
+        .background { PageShortcuts() }
         .overlayHost()
     }
 
     @ViewBuilder
     private var detail: some View {
         switch nav.selection {
-        case .today: TodayView(space: space)
-        case .inbox: InboxView(space: space)
-        case .tasks: TasksView(space: space)
-        case .library: LibraryView(space: space)
+        case .today, .planner, .tools, .screenshots: TodayView(space: space)
+        // Not in the sidebar any more, but still reachable: old notes (from decisions' evidence) and
+        // dictation history + word list (from Settings).
         case .notes: NotesView(space: space)
-        case .feedback: FeedbackTrackerView(space: space)
-        case .wins: AchievementsView(space: space)
-        case .tools: WritingToolsView(space: space)
+        case .dictation: DictationView()
+        case .inbox: InboxView(space: space)
+        case .tasks, .feedback: TasksView(space: space)
+        case .library: AskContainer(space: space, startOnSources: true)
+        case .ask: AskContainer(space: space, startOnSources: false)
+        case .wins, .updates: UpdatesView(space: space)
         case .evidence: EvidenceLogView(space: space)
-        case .planner: PlannerView(space: space)
         case .meetings: MeetingsView(space: space)
         case .decisions: DecisionsView(space: space)
-        case .ask: AskView(space: space)
-        case .dictation: DictationView()
-        case .screenshots: ScreenshotInboxView(space: space)
         case .settings: SettingsView()
         }
     }
@@ -145,8 +171,8 @@ struct RootView: View {
 
 struct SidebarView: View {
     let space: Space
-    @Binding var spaceRaw: String
     @State private var nav = AppNav.shared
+    @AppStorage("settingsSection") private var settingsRaw = SettingsView.Section.general.rawValue
     @State private var runtime = AIRuntime.shared
     @State private var updater = Updater.shared
 
@@ -161,6 +187,18 @@ struct SidebarView: View {
     @AppStorage("toolsCollapsed") private var toolsCollapsed = false
 
     private var openTasks: Int { tasks.filter { $0.spaceRaw == space.rawValue && !$0.isDone }.count }
+    /// Commitments due today or overdue: the only count that needs you.
+    private var dueCommitments: Int {
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now)) ?? .now
+        return tasks.filter { !$0.isDone && ($0.dueDate.map { $0 < end } ?? false) }.count
+    }
+    private var reviewsDue: Int {
+        decisions.filter { d in
+            d.status != .superseded && d.status != .reversed
+                && (d.reviewDate.map { $0 <= .now } ?? false)
+                && (d.snoozedUntil.map { $0 < .now } ?? true)
+        }.count
+    }
     private var docCount: Int { docs.filter { $0.spaceRaw == space.rawValue }.count }
     private var noteCount: Int { notes.filter { $0.spaceRaw == space.rawValue }.count }
     private var openFeedback: Int { feedback.filter { $0.spaceRaw == space.rawValue && !$0.isAddressed }.count }
@@ -182,6 +220,44 @@ struct SidebarView: View {
     }
 
     var body: some View {
+        if nav.selection == .settings { settingsSidebar } else { mainSidebar }
+    }
+
+    /// Settings takes over the sidebar instead of adding a second one.
+    private var settingsSidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { nav.go(nav.lastPage) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                    Text("Back to Shadow").font(.sBodyStrong)
+                    Spacer()
+                }
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 12).frame(height: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.escape, modifiers: [])
+            .padding(.top, 44)
+            Text("SETTINGS").font(.sLabel).foregroundStyle(Theme.gray)
+                .padding(.leading, 12).padding(.top, 24).padding(.bottom, 8)
+            VStack(spacing: 2) {
+                ForEach(SettingsView.Section.allCases) { s in
+                    Button { settingsRaw = s.rawValue } label: {
+                        rowLabel(icon: s.icon, title: s.title, selected: settingsRaw == s.rawValue)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Spacer()
+            aiStatus.padding(.vertical, 16).padding(.horizontal, 4)
+                .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        }
+        .padding(.horizontal, 12)
+        .background(Theme.bg)
+    }
+
+    private var mainSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -189,16 +265,13 @@ struct SidebarView: View {
                         .font(.sBrand)
                         .tightTracking(22, percent: -3)
                         .foregroundStyle(Theme.ink)
-                        .padding(.leading, 10)
+                        .padding(.leading, 12)
                         .padding(.top, 44)
-                        .padding(.bottom, 16)
-
-                    workspaceCard
-                        .padding(.bottom, 18)
+                        .padding(.bottom, 24)
 
                     if recorder.isRecording {
                         Button { nav.go(.meetings) } label: {
-                            HStack(spacing: 10) {
+                            HStack(spacing: 12) {
                                 Circle().fill(Theme.red).frame(width: 8, height: 8)
                                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                                     Text("Recording · \(formatClock(Date().timeIntervalSince(recorder.startedAt ?? Date())))")
@@ -211,46 +284,17 @@ struct SidebarView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 12)
                     }
 
                     VStack(spacing: 2) {
-                        navRow(.today)
-                        navRow(.inbox, count: inboxUnread, alert: inboxUnread > 0)
-                        navRow(.decisions, count: decisionCount)
+                        navRow(.today, count: inboxUnread, alert: inboxUnread > 0)
                         navRow(.meetings, count: processingMeetings, alert: false)
-                        navRow(.library, count: docCount)
+                        navRow(.tasks, count: dueCommitments, alert: dueCommitments > 0)
+                        navRow(.decisions, count: reviewsDue, alert: reviewsDue > 0)
                         navRow(.ask)
+                        navRow(.updates)
                     }
-
-                    sectionTitle("Work")
-                    VStack(spacing: 2) {
-                        navRow(.tasks, count: openTasks)
-                        navRow(.planner)
-                        navRow(.notes, count: noteCount)
-                    }
-
-                    Button { withAnimation(.easeOut(duration: 0.15)) { toolsCollapsed.toggle() } } label: {
-                        HStack(spacing: 6) {
-                            Text("Tools").font(.sCaption).foregroundStyle(Theme.muted)
-                            Image(systemName: toolsCollapsed ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
-                            Spacer()
-                        }
-                        .padding(.leading, 12).padding(.top, 22).padding(.bottom, 6)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    if !toolsCollapsed {
-                        VStack(spacing: 2) {
-                            navRow(.tools)
-                            navRow(.dictation)
-                            navRow(.screenshots, count: inboxShots, alert: inboxShots > 0)
-                            navRow(.feedback, count: openFeedback, alert: openFeedback > 0)
-                            navRow(.wins)
-                            navRow(.evidence)
-                        }
-                    }
-                    VStack(spacing: 2) { navRow(.settings) }.padding(.top, 10)
 
                     let counts = projectCounts
                     let names = counts.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
@@ -260,14 +304,13 @@ struct SidebarView: View {
                             ForEach(names, id: \.self) { name in
                                 let count = counts[name] ?? 0
                                 Button {
-                                    nav.go(.library, search: name)
+                                    nav.go(nav.selection == .settings ? .meetings : nav.selection, search: name)
                                 } label: {
                                     HStack(spacing: 12) {
-                                        RoundedRectangle(cornerRadius: 3).fill(projectColor(name)).frame(width: 9, height: 9)
+                                        RoundedRectangle(cornerRadius: 6).fill(projectColor(name)).frame(width: 9, height: 9)
                                             .frame(width: 18)
                                         Text(name).font(.sBody).foregroundStyle(Theme.gray).lineLimit(1)
                                         Spacer()
-                                        Text("\(count)").font(.sCaption).foregroundStyle(Theme.muted)
                                     }
                                     .padding(.horizontal, 12)
                                     .frame(height: 34)
@@ -279,11 +322,11 @@ struct SidebarView: View {
                     }
 
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 16)
                 .padding(.bottom, 16)
             }
 
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 switch updater.phase {
                 case .available(let version, _):
                     Button {
@@ -297,13 +340,13 @@ struct SidebarView: View {
                             }
                             Spacer()
                         }
-                        .padding(10)
+                        .padding(12)
                         .background(RoundedRectangle(cornerRadius: 12).fill(Theme.accentSoft))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 case .downloading(let f):
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("Downloading update · \(Int(f * 100))%").font(.sCaption).foregroundStyle(Theme.gray)
                         ProgressBar(value: f)
                     }
@@ -312,55 +355,18 @@ struct SidebarView: View {
                 default:
                     EmptyView()
                 }
+                Button { nav.go(.settings) } label: {
+                    rowLabel(icon: "gearshape", title: "Settings", selected: false)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(",", modifiers: .command)
                 aiStatus
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
             .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
         }
         .background(Theme.bg)
-    }
-
-    // Workspace switcher (Figma "Workspace" card) — Work / Personal / Study.
-    private var workspaceCard: some View {
-        Menu {
-            ForEach(Space.allCases) { s in
-                Button {
-                    spaceRaw = s.rawValue
-                } label: {
-                    if s == space { Label(s.title, systemImage: "checkmark") } else { Text(s.title) }
-                }
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Text(String(space.title.prefix(1)))
-                    .font(.sBodySStrong)
-                    .foregroundStyle(Theme.bg)
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.ink))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(space.title).font(.sBodySStrong).foregroundStyle(Theme.ink)
-                    Text(spaceSubtitle).font(.sCaption).foregroundStyle(Theme.muted)
-                }
-                Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.soft))
-            .contentShape(Rectangle())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-    }
-
-    private var spaceSubtitle: String {
-        switch space {
-        case .work: return "Work space"
-        case .personal: return "Personal space"
-        case .study: return "Study space"
-        }
     }
 
     private func navRow(_ item: SidebarItem, count: Int? = nil, alert: Bool = false) -> some View {
@@ -391,8 +397,8 @@ struct SidebarView: View {
             .font(.sCaption)
             .foregroundStyle(Theme.muted)
             .padding(.leading, 12)
-            .padding(.top, 22)
-            .padding(.bottom, 6)
+            .padding(.top, 24)
+            .padding(.bottom, 8)
     }
 
     private var aiStatus: some View {
@@ -427,13 +433,26 @@ struct SidebarView: View {
 // MARK: - Top bar (Figma "Top bar": title · search ⌘K · bell · New)
 
 struct TopBar: View {
-    var title: String
     @State private var nav = AppNav.shared
     @State private var showActivity = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(title).font(.sBodySStrong).foregroundStyle(Theme.ink)
+        HStack(spacing: 8) {
+            if MeetingRecorder.shared.isRecording {
+                Button { nav.go(.meetings) } label: {
+                    HStack(spacing: 8) {
+                        Circle().fill(Theme.red).frame(width: 8, height: 8)
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            Text(formatClock(Date().timeIntervalSince(MeetingRecorder.shared.startedAt ?? Date())))
+                                .font(.sBodySStrong).monospacedDigit().foregroundStyle(Theme.redText)
+                        }
+                    }
+                    .padding(.horizontal, 12).frame(height: 36)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.redSoft))
+                }
+                .buttonStyle(.plain)
+                .help("Recording a meeting. Click to open Meetings.")
+            }
             Spacer()
             Button { nav.showPalette = true } label: {
                 HStack(spacing: 8) {
@@ -443,9 +462,9 @@ struct TopBar: View {
                     Kbd(text: "⌘K")
                 }
                 .padding(.horizontal, 12)
-                .frame(width: 340, height: 38)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1))
+                .frame(width: 320, height: 36)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line, lineWidth: 1))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -461,25 +480,24 @@ struct TopBar: View {
             }
 
             Menu {
-                Button { nav.go(.today, action: .focusPlan) } label: { Label("New task for today", systemImage: "checklist") }
-                Button { nav.go(.library, action: .importDocument) } label: { Label("Add documents…", systemImage: "doc.badge.plus") }
-                Button { nav.go(.notes, action: .newNote) } label: { Label("New note", systemImage: "square.and.pencil") }
+                Button { FloatingPanels.shared.toggleQuickCapture() } label: { Label("Capture…  ⌘N", systemImage: "bolt") }
+                Button { nav.go(.tasks, action: .focusPlan) } label: { Label("New commitment", systemImage: "checkmark.circle") }
                 Button { nav.go(.decisions, action: .newDecision) } label: { Label("New decision", systemImage: "signpost.right") }
+                Button { nav.go(.library, action: .importDocument) } label: { Label("Add documents…", systemImage: "doc.badge.plus") }
                 MenuDivider()
                 Button {
                     nav.go(.meetings)
                     Task { await MeetingRecorder.shared.start() }
                 } label: { Label("Record a meeting", systemImage: "record.circle") }
-                Button { FloatingPanels.shared.toggleQuickCapture() } label: { Label("Quick capture", systemImage: "bolt") }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
-                    Text("New").font(.sBodyStrong)
+                    Text("Capture").font(.sBodyStrong)
                 }
                 .foregroundStyle(Theme.bg)
                 .padding(.horizontal, 16)
-                .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.ink))
+                .frame(height: 36)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ink))
                 .contentShape(Rectangle())
             }
             .menuStyle(.button)
@@ -487,8 +505,7 @@ struct TopBar: View {
             .menuIndicator(.hidden)
             .fixedSize()
         }
-        .padding(.leading, 28)
-        .padding(.trailing, 24)
+        .padding(.horizontal, 32)
         .frame(height: 64)
         .background(Theme.canvas)
     }
@@ -509,7 +526,7 @@ struct ActivityPopover: View {
             } else {
                 ForEach(events.prefix(8)) { e in
                     HStack(alignment: .top, spacing: 8) {
-                        Circle().fill(Theme.line2).frame(width: 6, height: 6).padding(.top, 6)
+                        Circle().fill(Theme.line2).frame(width: 6, height: 6).padding(.top, 8)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(e.detail).font(.sBodyS).foregroundStyle(Theme.ink).lineLimit(2)
                             Text(e.at.formatted(date: .abbreviated, time: .shortened)).font(.sCaption).foregroundStyle(Theme.muted)
@@ -548,7 +565,7 @@ struct CommandPalette: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         var out: [Hit] = []
         let nav = AppNav.shared
-        for item in SidebarItem.allCases where q.isEmpty || item.title.localizedCaseInsensitiveContains(q) {
+        for item in SidebarItem.main + [.settings] where q.isEmpty || item.title.localizedCaseInsensitiveContains(q) {
             out.append(Hit(icon: item.icon, title: item.title, subtitle: "Go to", action: { nav.go(item) }))
         }
         if q.isEmpty {
@@ -572,7 +589,7 @@ struct CommandPalette: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
                 TextField("Search, jump or ask…", text: $query)
                     .textFieldStyle(.plain)
@@ -581,7 +598,7 @@ struct CommandPalette: View {
                     .onSubmit { run(hits.first) }
                 Kbd(text: "esc")
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
             .frame(height: 56)
             Rectangle().fill(Theme.line).frame(height: 1)
             ScrollView {
@@ -597,7 +614,7 @@ struct CommandPalette: View {
                             }
                             .padding(.horizontal, 12)
                             .frame(height: 38)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(index == 0 ? Theme.soft : .clear))
+                            .background(RoundedRectangle(cornerRadius: 8).fill(index == 0 ? Theme.soft : .clear))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -611,7 +628,7 @@ struct CommandPalette: View {
                 Text("↩ open · type a question to Ask your documents").font(.sCaption).foregroundStyle(Theme.muted)
                 Spacer()
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
             .frame(height: 36)
         }
         .frame(width: 620)

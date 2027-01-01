@@ -24,7 +24,7 @@ struct ScreenshotInboxView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top) {
                     PageHeader(title: "Screenshot inbox", subtitle: "New screenshots land here with their text read out, ready to file as a task, feedback or document.")
                     Spacer()
@@ -38,7 +38,7 @@ struct ScreenshotInboxView: View {
                     }
                 } else {
                     Card {
-                        HStack(spacing: 14) {
+                        HStack(spacing: 16) {
                             Image(systemName: "camera.viewfinder").font(.system(size: 22)).foregroundStyle(Theme.accentText)
                                 .frame(width: 48, height: 48).background(Circle().fill(Theme.accentSoft))
                             VStack(alignment: .leading, spacing: 4) {
@@ -98,11 +98,11 @@ private struct ScreenshotCard: View {
     @Environment(\.overlay) private var overlay
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if let image = NSImage(contentsOf: item.fileURL) {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                     .frame(height: 170).frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .onTapGesture { preview(image) }
             }
             HStack {
@@ -114,7 +114,7 @@ private struct ScreenshotCard: View {
                 Text(item.ocrText).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(3)
             }
             TextField("Add a note…", text: $item.note).textFieldStyle(.shadow)
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Button { makeTask() } label: { Label("Task", systemImage: "checklist") }.buttonStyle(.shadowSecondarySmall)
                 Button { makeFeedback() } label: { Label("Feedback", systemImage: "bubble.left") }.buttonStyle(.shadowSecondarySmall)
                 Spacer()
@@ -130,7 +130,7 @@ private struct ScreenshotCard: View {
                     Button(role: .destructive) { remove() } label: { Label("Remove from Shadow", systemImage: "trash") }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.soft))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.soft))
                 }
             }
         }
@@ -184,7 +184,7 @@ private struct ScreenshotCard: View {
         overlay?.present(width: 1000) {
             DialogFrame(title: "Screenshot", subtitle: item.takenAt.formatted(date: .long, time: .shortened)) {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 16) {
                         Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
                         if !item.ocrText.isEmpty { Text(item.ocrText).font(.sBodyS).foregroundStyle(Theme.gray).textSelection(.enabled) }
                     }

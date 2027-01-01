@@ -13,7 +13,7 @@ struct RecordingControls: View {
                 segment("Audio + video", icon: "video", on: recorder.videoOn) { recorder.setVideo(true) }
             }
             .padding(2)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Theme.soft))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.soft))
             Spacer(minLength: 4)
             control(recorder.isPaused ? "Resume" : "Pause", icon: recorder.isPaused ? "play.fill" : "pause.fill", on: recorder.isPaused) {
                 recorder.togglePause()
@@ -36,13 +36,13 @@ struct RecordingControls: View {
 
     private func segment(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 10, weight: .semibold))
                 if !compact || on { Text(title).font(.sCaptionStrong) }
             }
             .foregroundStyle(on ? Theme.ink : Theme.gray)
             .padding(.horizontal, 8).frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.card : .clear))
+            .background(RoundedRectangle(cornerRadius: 8).fill(on ? Theme.card : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -51,7 +51,7 @@ struct RecordingControls: View {
 
     private func control(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 10, weight: .semibold))
                 if !compact { Text(title).font(.sCaptionStrong) }
             }
@@ -75,14 +75,14 @@ struct LiveTranscriptList: View {
         let lines = recorder.liveLines
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     if lines.isEmpty {
                         HStack(spacing: 8) {
                             Spinner(size: 11)
                             Text(recorder.liveNote.isEmpty ? "Listening… lines appear a few seconds after people speak." : recorder.liveNote)
                                 .font(.sCaption).foregroundStyle(Theme.gray)
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 8)
                     }
                     ForEach(lines) { line in
                         HStack(alignment: .top, spacing: 8) {

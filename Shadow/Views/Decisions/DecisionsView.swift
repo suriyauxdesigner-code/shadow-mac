@@ -6,6 +6,7 @@ enum DecisionLayout: String, CaseIterable, Identifiable {
     case list, cards, board, timeline
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
+    static let shown: [DecisionLayout] = [.list, .timeline]
     var icon: String {
         switch self {
         case .list: return "list.bullet"
@@ -59,7 +60,11 @@ struct DecisionsView: View {
     @State private var activeView: UUID?
     @State private var collapsed: Set<String> = []
 
-    private var layout: DecisionLayout { DecisionLayout(rawValue: layoutRaw) ?? .list }
+    /// v2 keeps List and Timeline (Cards and Board repeated the list).
+    private var layout: DecisionLayout {
+        let l = DecisionLayout(rawValue: layoutRaw) ?? .list
+        return DecisionLayout.shown.contains(l) ? l : .list
+    }
     private var spaceItems: [Decision] { all.filter { $0.spaceRaw == space.rawValue } }
     private var projects: [String] { Array(Set(spaceItems.map(\.project).filter { !$0.isEmpty })).sorted() }
     private var labels: [String] { Array(Set(spaceItems.flatMap(\.labels))).sorted() }
@@ -99,12 +104,12 @@ struct DecisionsView: View {
 
     private var browser: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 header
                 tabsRow
                 filterRow
             }
-            .padding(.horizontal, 28).padding(.top, 22).padding(.bottom, 14)
+            .padding(.horizontal, 28).padding(.top, 22).padding(.bottom, 16)
             Hairline()
             if spaceItems.isEmpty {
                 EmptyState(icon: "signpost.right.and.left", title: "No decisions yet",
@@ -126,12 +131,12 @@ struct DecisionsView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 12) {
             Text("Decisions").font(.sDisplay)
             CountBadge(value: spaceItems.count)
             Spacer()
             HStack(spacing: 2) {
-                ForEach(DecisionLayout.allCases) { l in
+                ForEach(DecisionLayout.shown) { l in
                     Button { layoutRaw = l.rawValue } label: {
                         Label(l.title, systemImage: l.icon)
                             .font(layout == l ? .sBodySStrong : .sBodyS)
@@ -144,8 +149,8 @@ struct DecisionsView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(3)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.soft))
+            .padding(4)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.soft))
             Menu {
                 Button { export(items, title: "Decisions – \(space.title)") } label: { Label("Evidence pack of shown (\(items.count))", systemImage: "doc.richtext") }
                 if let p = projectFilter {
@@ -154,8 +159,8 @@ struct DecisionsView: View {
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up").font(.sBodyS).foregroundStyle(Theme.ink)
                     .padding(.horizontal, 10).frame(height: 32)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
             }
             Button { newDecision() } label: { Label("New", systemImage: "plus") }.buttonStyle(.shadowPrimarySmall)
         }
@@ -170,7 +175,7 @@ struct DecisionsView: View {
                     }
                 }
                 if !savedViews.isEmpty {
-                    Rectangle().fill(Theme.line).frame(width: 1, height: 18).padding(.horizontal, 6)
+                    Rectangle().fill(Theme.line).frame(width: 1, height: 18).padding(.horizontal, 8)
                 }
                 ForEach(savedViews) { v in
                     tabButton(title: v.name, icon: "bookmark", count: nil, on: activeView == v.id) { apply(v) }
@@ -192,7 +197,7 @@ struct DecisionsView: View {
 
     private func tabButton(title: String, icon: String? = nil, count: Int?, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if let icon { Image(systemName: icon).font(.system(size: 10)) }
                 Text(title).font(on ? .sBodySStrong : .sBodyS)
                 if let count { Text("\(count)").font(.sCaption).foregroundStyle(Theme.muted) }
@@ -238,7 +243,7 @@ struct DecisionsView: View {
 
     private var listLayout: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 6) {
+            LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(groups) { group in
                     let key = group.status.rawValue
                     Button {
@@ -265,7 +270,7 @@ struct DecisionsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 28).padding(.bottom, 28)
+            .padding(.horizontal, 28).padding(.bottom, 32)
         }
     }
 
@@ -280,14 +285,14 @@ struct DecisionsView: View {
 
     private var cardsLayout: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 280, maximum: 420), spacing: 14)], spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 280, maximum: 420), spacing: 16)], spacing: 16) {
                 ForEach(items) { d in
                     DecisionCardView(decision: d)
                         .onTapGesture { openID = d.id }
                         .shadowContextMenu { rowMenu(d) }
                 }
             }
-            .padding(28)
+            .padding(32)
         }
     }
 
@@ -358,7 +363,7 @@ struct DecisionRow: View {
         HStack(spacing: 12) {
             if decision.needsAttention {
                 Image(systemName: "exclamationmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
-                    .frame(width: 14, height: 14).background(RoundedRectangle(cornerRadius: 4).fill(Theme.orange))
+                    .frame(width: 14, height: 14).background(RoundedRectangle(cornerRadius: 6).fill(Theme.orange))
             } else {
                 ImpactBars(impact: decision.impact)
             }
@@ -367,12 +372,12 @@ struct DecisionRow: View {
             Text(decision.displayTitle).font(.sBody).foregroundStyle(decision.title.isEmpty ? Theme.muted : Theme.ink).lineLimit(1)
             if decision.needsCheck { Pill(text: "Captured", color: Theme.accentText) }
             Spacer(minLength: 12)
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ForEach(decision.labels.prefix(2), id: \.self) { LabelChip(text: $0) }
                 if !decision.kind.isEmpty { LabelChip(text: decision.kind) }
             }
             if !decision.project.isEmpty {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 2).fill(projectColor(decision.project)).frame(width: 7, height: 7)
                     Text(decision.project).font(.sMicro).lineLimit(1)
                 }
@@ -404,7 +409,7 @@ struct DecisionCardView: View {
     @State private var hover = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 MonoID(text: decision.displayID)
                 Spacer()
@@ -444,18 +449,18 @@ struct DecisionBoard: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
                 ForEach(columns) { status in
                     column(status)
                 }
             }
-            .padding(28)
+            .padding(32)
         }
     }
 
     private func column(_ status: DecisionStatus) -> some View {
         let list = items.filter { $0.status == status || (status == .superseded && $0.status == .reversed) }
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 DecisionStatusIcon(status: status)
                 Text(status.title).font(.sBodyStrong)
@@ -499,7 +504,7 @@ private struct DecisionBoardCard: View {
                 ImpactBars(impact: decision.impact)
             }
             Text(decision.displayTitle).font(.sBodySStrong).foregroundStyle(Theme.ink).lineLimit(3)
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ProjectChip(name: decision.project)
                 Spacer()
                 if !decision.decidedBy.isEmpty { PersonAvatar(name: decision.decidedBy, size: 18) }
@@ -554,7 +559,7 @@ struct DecisionTimeline: View {
         ScrollView([.vertical, .horizontal]) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
-                    Text("Decision").font(.sCaption).foregroundStyle(Theme.muted).frame(width: labelWidth, alignment: .leading).padding(.leading, 14)
+                    Text("Decision").font(.sCaption).foregroundStyle(Theme.muted).frame(width: labelWidth, alignment: .leading).padding(.leading, 16)
                     ForEach(months, id: \.self) { m in
                         Text(m.formatted(.dateTime.month(.abbreviated)) + (Calendar.current.component(.month, from: m) == 1 ? " \(Calendar.current.component(.year, from: m) % 100)" : ""))
                             .font(.sCaption).foregroundStyle(Theme.muted)
@@ -570,17 +575,17 @@ struct DecisionTimeline: View {
                         Text("\(g.items.count)").font(.sCaption).foregroundStyle(Theme.muted)
                         Spacer()
                     }
-                    .padding(.leading, 14)
+                    .padding(.leading, 16)
                     .frame(width: labelWidth + monthWidth * CGFloat(months.count), height: 30, alignment: .leading)
                     .background(Theme.soft)
                     ForEach(g.items) { d in row(d) }
                 }
             }
             .overlay(alignment: .topLeading) { todayLine }
-            .background(RoundedRectangle(cornerRadius: 14).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .padding(28)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .padding(32)
         }
     }
 
@@ -607,13 +612,13 @@ struct DecisionTimeline: View {
                 DecisionStatusIcon(status: d.status, size: 11)
                 Text(d.displayTitle).font(.sBodyS).lineLimit(1)
             }
-            .padding(.leading, 14)
+            .padding(.leading, 16)
             .frame(width: labelWidth, alignment: .leading)
             ZStack(alignment: .leading) {
                 Color.clear
-                RoundedRectangle(cornerRadius: 5)
+                RoundedRectangle(cornerRadius: 6)
                     .fill(color.opacity(0.18))
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(color.opacity(0.5), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(color.opacity(0.5), lineWidth: 1))
                     .frame(width: width, height: 16)
                     .offset(x: start)
                 if let r = d.reviewDate {

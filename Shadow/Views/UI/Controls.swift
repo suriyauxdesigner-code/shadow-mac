@@ -14,7 +14,7 @@ struct MenuList<C: View>: View {
             .buttonStyle(MenuRowButtonStyle())
             .labelStyle(MenuLabelStyle())
             .environment(\.inShadowMenu, true)
-            .padding(5)
+            .padding(4)
             .frame(minWidth: 210, alignment: .leading)
     }
 }
@@ -35,7 +35,7 @@ private struct MenuRow: View {
             .foregroundStyle(configuration.role == .destructive ? Theme.redText : Theme.ink)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover && enabled ? Theme.soft2 : .clear))
             .contentShape(Rectangle())
@@ -51,7 +51,7 @@ private struct MenuRow: View {
 
 struct MenuLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             configuration.icon
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.gray)
@@ -64,7 +64,7 @@ struct MenuLabelStyle: LabelStyle {
 /// Divider for Shadow menus and cards.
 struct MenuDivider: View {
     var body: some View {
-        Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
+        Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 8)
     }
 }
 
@@ -93,7 +93,7 @@ struct Menu<MenuLabel: View, Content: View>: View {
                 }
                 .font(.sBodyS)
                 .foregroundStyle(Theme.ink)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.soft2 : .clear))
                 .contentShape(Rectangle())
@@ -162,7 +162,7 @@ struct Toggle<ToggleLabel: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             ShadowSwitch(isOn: $isOn)
             label.font(.sBodyS).foregroundStyle(Theme.ink)
                 .contentShape(Rectangle())
@@ -183,9 +183,9 @@ struct ShadowCheckbox: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isOn ? Theme.ink : Theme.bg)
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(isOn ? Color.clear : Theme.line2, lineWidth: 1.2))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(isOn ? Color.clear : Theme.line2, lineWidth: 1.2))
                 .overlay(Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.bg).opacity(isOn ? 1 : 0))
                 .frame(width: 16, height: 16)
             if let label { Text(label).font(.sBodyS).foregroundStyle(Theme.ink) }
@@ -226,7 +226,7 @@ struct ProgressView<PLabel: View>: View {
 
     var body: some View {
         if let value {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 label.font(.sCaption).foregroundStyle(Theme.gray)
                 ProgressBar(value: value)
             }
@@ -337,7 +337,7 @@ private struct DropdownList<T: Hashable>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             if options.count > 8 {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.muted)
                     TextField("Search", text: $query).textFieldStyle(.plain).font(.sBodyS).focused($focused)
                 }
@@ -357,15 +357,15 @@ private struct DropdownList<T: Hashable>: View {
                 }
             }
             if filtered.isEmpty && noneTitle == nil {
-                Text("Nothing matches").font(.sCaption).foregroundStyle(Theme.muted).padding(10)
+                Text("Nothing matches").font(.sCaption).foregroundStyle(Theme.muted).padding(12)
             }
         }
-        .padding(5)
+        .padding(4)
     }
 
     private func row(label: String, iconName: String?, color: Color?, selected: Bool, action: @escaping () -> Void) -> some View {
         HoverRow(selected: selected) {
-            HStack(spacing: 9) {
+            HStack(spacing: 8) {
                 if let color { Circle().fill(color).frame(width: 7, height: 7) }
                 if let iconName { Image(systemName: iconName).font(.system(size: 11)).foregroundStyle(Theme.gray).frame(width: 15) }
                 Text(label).font(.sBodyS).foregroundStyle(Theme.ink).lineLimit(1)
@@ -389,7 +389,7 @@ struct HoverRow<Content: View>: View {
 
     var body: some View {
         content
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.soft2 : (selected ? Theme.soft : .clear)))
             .contentShape(Rectangle())
@@ -439,11 +439,11 @@ struct DateField: View {
         }
         .font(compact ? .sCaption : .sBodyS)
         .lineLimit(1)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .frame(minWidth: 120)
         .frame(height: compact ? 28 : 34)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? Theme.soft : Theme.bg))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.soft : Theme.bg))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line, lineWidth: 1))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .overlayFrame($frame)
@@ -479,7 +479,7 @@ struct CalendarPanel: View {
     private var cal: Calendar { Calendar.current }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(month.formatted(.dateTime.month(.wide).year())).font(.sBodyStrong).foregroundStyle(Theme.ink)
                 Spacer()
@@ -502,7 +502,7 @@ struct CalendarPanel: View {
                     }
                 }
             }
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 quick("Today", Date())
                 quick("Tomorrow", cal.date(byAdding: .day, value: 1, to: Date()) ?? Date())
                 quick("Next week", nextMonday)
@@ -528,7 +528,7 @@ struct CalendarPanel: View {
                 .frame(height: 28)
             }
         }
-        .padding(14)
+        .padding(16)
         .onAppear { month = selection ?? Date() }
     }
 
@@ -670,7 +670,7 @@ struct SettingRow<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.sBodyStrong).foregroundStyle(Theme.ink)
                 if let detail {
                     Text(detail).font(.sCaption).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
@@ -713,7 +713,7 @@ struct RoundIconButton: View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 12, weight: .medium)).foregroundStyle(tint)
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hover ? Theme.soft2 : Theme.soft))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.soft2 : Theme.soft))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }

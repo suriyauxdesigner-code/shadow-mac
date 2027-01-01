@@ -15,7 +15,7 @@ struct HomeDecisions: View {
         let attention = mine.filter { $0.needsAttention }
         let recent = mine.filter { $0.createdAt > Date().addingTimeInterval(-7 * 86400) }.prefix(6)
         if !mine.isEmpty {
-            HStack(alignment: .top, spacing: 20) {
+            HStack(alignment: .top, spacing: 24) {
                 column("Due for review", icon: "clock", tint: Theme.orange, items: Array(due.prefix(5)),
                        empty: "Nothing due this week.")
                 column("Needs attention", icon: "exclamationmark.triangle", tint: Theme.amber, items: Array(attention.prefix(5)),
@@ -102,10 +102,10 @@ struct SetupChecklist: View {
                  trailing: {
                 Button("Hide") { dismissed = true }.buttonStyle(.shadowGhostSmall)
             }) {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     ForEach(list) { s in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
                                 Image(systemName: s.done ? "checkmark.circle.fill" : "circle").foregroundStyle(s.done ? Theme.accent : Theme.muted)
                                 Text(s.title).font(.sBodySStrong)
                             }

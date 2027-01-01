@@ -21,11 +21,11 @@ struct AskView: View {
     var body: some View {
         HStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 24) {
                     PageHeader(title: "Ask", subtitle: "Questions answered only from your \(space.title) documents, meetings, notes and decisions — with sources you can check.")
                     askBox
                     if busy {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             Spinner(size: 14)
                             Text(indexer.phase == .ready || indexer.phase == .idle ? "Reading your sources…" : indexer.statusText)
                                 .font(.sBodyS).foregroundStyle(Theme.gray)
@@ -39,7 +39,7 @@ struct AskView: View {
                     }
                 }
                 .padding(32)
-                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: 960, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
             Rectangle().fill(Theme.line).frame(width: 1)
@@ -55,7 +55,7 @@ struct AskView: View {
     private var askBox: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "sparkle.magnifyingglass").font(.system(size: 16)).foregroundStyle(Theme.accentText).padding(.top, 3)
+                Image(systemName: "sparkle.magnifyingglass").font(.system(size: 16)).foregroundStyle(Theme.accentText).padding(.top, 4)
                 TextField("Ask anything about your work…", text: $question, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.sTitleM)
@@ -66,15 +66,15 @@ struct AskView: View {
                     .buttonStyle(.shadowPrimarySmall)
                     .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 PillTabs(options: scopes, selection: $scope, title: { $0 })
                 Spacer()
                 indexStatus
             }
         }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
     }
 
     @ViewBuilder private var indexStatus: some View {
@@ -82,7 +82,7 @@ struct AskView: View {
         case .preparing(let f):
             Text("Search model \(Int(f * 100))%").font(.sCaption).foregroundStyle(Theme.muted)
         case .indexing(let d, let t):
-            HStack(spacing: 6) { Spinner(size: 10); Text("Indexing \(d)/\(t)").font(.sCaption).foregroundStyle(Theme.muted) }
+            HStack(spacing: 8) { Spinner(size: 10); Text("Indexing \(d)/\(t)").font(.sCaption).foregroundStyle(Theme.muted) }
         case .failed:
             Button("Index paused · retry") { Task { await indexer.refresh(context: context) } }
                 .buttonStyle(.plain).font(.sCaption).foregroundStyle(Theme.amber)
@@ -95,7 +95,7 @@ struct AskView: View {
     }
 
     private var suggestions: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Try asking").font(.sCaptionStrong).foregroundStyle(Theme.muted)
             ForEach(["What did we decide about the onboarding flow?",
                      "Which requirements are still unclear in the latest PRD?",
@@ -111,7 +111,7 @@ struct AskView: View {
                     question = s
                     Task { await run() }
                 }
-                .background(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
             }
         }
     }
@@ -138,15 +138,15 @@ struct AskView: View {
                 VStack(spacing: 4) {
                     ForEach(entries) { e in
                         HoverRow(selected: e.id == (current ?? entries.first)?.id, height: 52) {
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(e.question).font(.sBodyS).foregroundStyle(Theme.ink).lineLimit(2)
                                 Text(e.createdAt.formatted(.relative(presentation: .named))).font(.sCaption).foregroundStyle(Theme.muted)
                             }
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 8)
                         } action: { currentID = e.id }
                     }
                 }
-                .padding(10)
+                .padding(12)
             }
         }
         .background(Theme.bg)
@@ -184,16 +184,16 @@ struct AnswerCard: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(entry.question).font(.sTitleL).foregroundStyle(Theme.ink)
             if entry.notFound {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "questionmark.circle").foregroundStyle(Theme.amber)
                     Text(entry.answer.isEmpty ? "Your sources don’t say." : entry.answer).font(.sBody).foregroundStyle(Theme.ink)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.amberSoft))
+                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.amberSoft))
             } else {
                 Text(entry.answer).font(.sBody).foregroundStyle(Theme.ink).lineSpacing(4).textSelection(.enabled)
-                    .padding(18)
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
@@ -201,13 +201,13 @@ struct AnswerCard: View {
             let cites = entry.citations
             if !cites.isEmpty {
                 Text("Sources").font(.sCaptionStrong).foregroundStyle(Theme.muted)
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     ForEach(cites) { c in
                         HStack(alignment: .top, spacing: 12) {
                             Text("\(c.number)").font(.sCaptionStrong).foregroundStyle(Theme.bg)
                                 .frame(width: 22, height: 22).background(Circle().fill(Theme.ink))
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 6) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 8) {
                                     Text(c.sourceTitle).font(.sBodySStrong).lineLimit(1)
                                     Text("· \(c.location)").font(.sCaption).foregroundStyle(Theme.muted)
                                     Spacer()

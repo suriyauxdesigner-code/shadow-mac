@@ -70,7 +70,7 @@ struct Chip<Content: View>: View {
         HStack(spacing: 4) { content }
             .font(.sMicro)
             .foregroundStyle(tint)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .frame(height: 20)
             .background(Capsule().fill(filled ? tint.opacity(0.12) : .clear))
             .overlay(Capsule().stroke(filled ? .clear : Theme.line, lineWidth: 1))
@@ -103,7 +103,7 @@ struct DifficultyMeter: View {
     var showLabel = true
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(1...3, id: \.self) { i in
                     RoundedRectangle(cornerRadius: 1.5)
@@ -165,7 +165,7 @@ struct ProjectChip: View {
     var name: String
     var body: some View {
         if !name.isEmpty {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 RoundedRectangle(cornerRadius: 2).fill(projectColor(name)).frame(width: 7, height: 7)
                 Text(name).font(.sMicro).foregroundStyle(Theme.gray).lineLimit(1)
             }
@@ -188,7 +188,7 @@ struct TagChip: View {
                 .foregroundStyle(Theme.muted)
             }
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .frame(height: 20)
         .background(Capsule().fill(Theme.blueSoft))
     }
@@ -220,14 +220,14 @@ struct ChoicePills<T: Hashable>: View {
     var tint: (T) -> Color
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             ForEach(options, id: \.self) { option in
                 let on = option == selection
                 Button { selection = option } label: {
                     Text(title(option))
                         .font(on ? .sCaptionStrong : .sCaption)
                         .foregroundStyle(on ? tint(option) : Theme.gray)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 12)
                         .frame(height: 26)
                         .background(Capsule().fill(on ? tint(option).opacity(0.14) : Theme.soft))
                         .overlay(Capsule().stroke(on ? tint(option).opacity(0.4) : .clear, lineWidth: 1))
@@ -248,7 +248,7 @@ struct StatTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if let icon { Image(systemName: icon).font(.system(size: 11)).foregroundStyle(tint) }
                 Text(label).font(.sCaption).foregroundStyle(Theme.gray)
             }
@@ -280,16 +280,16 @@ struct FilterMenu<T: Hashable>: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 11))
                 Text(selection.map(label) ?? title).font(.sBodyS).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
             }
             .foregroundStyle(selection == nil ? Theme.gray : Theme.ink)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(selection == nil ? Theme.card : Theme.soft2))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selection == nil ? Theme.card : Theme.soft2))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
