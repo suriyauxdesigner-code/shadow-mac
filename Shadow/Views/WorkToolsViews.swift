@@ -290,13 +290,15 @@ struct SuggestField: View {
     }
 }
 
-func searchField(_ text: Binding<String>, _ placeholder: String) -> some View {
+/// Search box. Pass `width: nil` to fill the available width.
+func searchField(_ text: Binding<String>, _ placeholder: String, width: CGFloat? = 200) -> some View {
     HStack(spacing: 8) {
         Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.muted)
         TextField(placeholder, text: text).textFieldStyle(.plain).font(.sBodyS)
     }
     .padding(.horizontal, 12)
-    .frame(width: 200, height: 30)
+    .frame(width: width, height: 30)
+    .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
     .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
 }

@@ -524,6 +524,11 @@ final class MeetingRecorder {
         Audit.log(context, kind: "meeting", detail: "Stopped recording “\(meeting.title)” (\(formatDuration(meeting.duration)))", space: meeting.space)
         try? context.save()
         if let reason { Notifier.post(title: "Meeting saved", body: reason) }
+        // One playable file (screen + everyone's voices) for Finder, sharing and downloads.
+        let folder = meeting.folder, hasVideo = meeting.hasVideo, offset = meeting.videoOffset
+        Task.detached(priority: .utility) {
+            _ = try? await MeetingExport.makeCombined(folder: folder, hasVideo: hasVideo, videoOffset: offset)
+        }
         Task { await MeetingProcessor.process(meeting, context: context) }
     }
 

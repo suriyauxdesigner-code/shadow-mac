@@ -80,7 +80,7 @@ struct MeetingsView: View {
                     Text(err).font(.sCaption).foregroundStyle(Theme.amber).fixedSize(horizontal: false, vertical: true)
                 }
                 speechStatus
-                searchField($search, "Search meetings").frame(maxWidth: .infinity)
+                searchField($search, "Search meetings", width: nil)
             }
             .padding(16)
             Hairline()
@@ -373,6 +373,7 @@ struct MeetingDetailView: View {
     @State private var player = MeetingPlayer()
     @State private var transcriptSearch = ""
     @State private var refresh = 0
+    @State private var showShare = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -414,6 +415,9 @@ struct MeetingDetailView: View {
         }
         .onDisappear { player.stop() }
         .onChange(of: meeting.status) { player.load(meeting) }
+        .shadowSheet(isPresented: $showShare, width: 520) {
+            MeetingShareSheet(meeting: meeting) { showShare = false }
+        }
     }
 
     private var header: some View {
@@ -437,6 +441,18 @@ struct MeetingDetailView: View {
                 .padding(.horizontal, 10).frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+                Button { showShare = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 11, weight: .semibold))
+                        Text("Share").font(.sBodySStrong)
+                    }
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help("Share or download notes, transcript, video and slides")
                 if meeting.notes != nil { followUpMenu }
                 moreMenu
             }
@@ -486,7 +502,8 @@ struct MeetingDetailView: View {
             Button { copyToClipboard(notesMarkdown) } label: { Label("Copy notes", systemImage: "doc.on.doc") }
             Button { copyToClipboard(meeting.transcriptText) } label: { Label("Copy transcript", systemImage: "text.quote") }
             Button { exportPDF() } label: { Label("Evidence pack (PDF)", systemImage: "doc.richtext") }
-            Button { FileStore.revealInFinder(meeting.folder) } label: { Label("Show recording in Finder", systemImage: "folder") }
+            Button { showShare = true } label: { Label("Share or download…", systemImage: "square.and.arrow.up") }
+            Button { revealRecording() } label: { Label("Show recording in Finder", systemImage: "folder") }
             MenuDivider()
             Button(role: .destructive) {
                 overlay?.confirm("Delete this meeting?", message: "The recording, transcript and notes are removed from this Mac.", confirmTitle: "Delete", destructive: true) {
@@ -855,6 +872,23 @@ struct MeetingDetailView: View {
         overlay?.showToast("Saved to Decisions")
     }
 
+    /// Selects the one playable file (video + audio together), making it first if needed.
+    private func revealRecording() {
+        if let file = MeetingExport.recordingFile(meeting.folder) {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+            return
+        }
+        overlay?.showToast("Putting the video and audio together…")
+        let folder = meeting.folder, video = meeting.hasVideo, offset = meeting.videoOffset
+        Task {
+            if let file = try? await MeetingExport.makeCombined(folder: folder, hasVideo: video, videoOffset: offset) {
+                NSWorkspace.shared.activateFileViewerSelecting([file])
+            } else {
+                FileStore.revealInFinder(folder)
+            }
+        }
+    }
+
     private func exportPDF() {
         do {
             let url = try EvidencePack.meeting(meeting)
@@ -864,16 +898,8 @@ struct MeetingDetailView: View {
         }
     }
 
-    private var notesMarkdown: String {
-        guard let n = meeting.notes else { return meeting.title }
-        var out = "# \(meeting.title)\n\(meeting.startedAt.formatted(date: .abbreviated, time: .shortened))\n\n"
-        if !n.summary.isEmpty { out += "\(n.summary)\n\n" }
-        if !n.decisions.isEmpty { out += "## Decisions\n" + n.decisions.map { "- \($0.text)" }.joined(separator: "\n") + "\n\n" }
-        if !n.actions.isEmpty { out += "## Action items\n" + n.actions.map { "- [ ] \($0.title)\($0.owner.map { " (\($0))" } ?? "")" }.joined(separator: "\n") + "\n\n" }
-        if !n.points.isEmpty { out += "## Key points\n" + n.points.map { "- \($0.text)" }.joined(separator: "\n") + "\n\n" }
-        if !n.questions.isEmpty { out += "## Open questions\n" + n.questions.map { "- \($0.text)" }.joined(separator: "\n") + "\n" }
-        return out
-    }
+    private var notesMarkdown: String { MeetingExport.notesMarkdown(meeting) }
+
 }
 
 private struct RenameSpeakerDialog: View {
@@ -938,5 +964,155 @@ struct VideoSurface: NSViewRepresentable {
     }
     func updateNSView(_ nsView: NSView, context: Context) {
         (nsView.layer as? AVPlayerLayer)?.player = player
+    }
+}
+
+// MARK: - Share & download
+
+/// Pick what to send (notes, transcript, video with audio, slides, evidence pack), then share it
+/// through macOS (AirDrop, Mail, Messages, Slack…) or save it to a folder.
+struct MeetingShareSheet: View {
+    let meeting: Meeting
+    var close: () -> Void
+    @Environment(\.overlay) private var overlay
+    @State private var parts: Set<MeetingExport.Part> = [.notes, .transcript, .recording]
+    @State private var busy: String?
+
+    private var available: [MeetingExport.Part] {
+        MeetingExport.Part.allCases.filter { p in
+            switch p {
+            case .notes: return true
+            case .transcript: return !meeting.transcript.isEmpty
+            case .recording: return hasRecording
+            case .slides: return !meeting.slideFiles.isEmpty
+            case .evidence: return meeting.notes != nil
+            }
+        }
+    }
+
+    private var hasRecording: Bool {
+        let fm = FileManager.default
+        return MeetingExport.recordingFile(meeting.folder) != nil
+            || fm.fileExists(atPath: meeting.micURL.path) || fm.fileExists(atPath: meeting.systemURL.path)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Share or download").font(.sTitleL).foregroundStyle(Theme.ink)
+                Text(meeting.title.isEmpty ? "Meeting" : meeting.title).font(.sBodyS).foregroundStyle(Theme.gray).lineLimit(1)
+            }
+            VStack(spacing: 0) {
+                ForEach(available) { p in
+                    Button { toggle(p) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: parts.contains(p) ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 15)).foregroundStyle(parts.contains(p) ? Theme.accentText : Theme.muted)
+                            Image(systemName: icon(p)).font(.system(size: 13)).foregroundStyle(Theme.gray).frame(width: 18)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title(p)).font(.sBodySStrong).foregroundStyle(Theme.ink)
+                                Text(detail(p)).font(.sCaption).foregroundStyle(Theme.gray)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if p != available.last { Hairline() }
+                }
+            }
+            .padding(.horizontal, 16)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1))
+
+            Text("Meetings often hold confidential work. Share only with people who were there or should see it.")
+                .font(.sCaption).foregroundStyle(Theme.muted)
+
+            HStack(spacing: 8) {
+                if let busy {
+                    Spinner(size: 12)
+                    Text(busy).font(.sCaption).foregroundStyle(Theme.gray)
+                }
+                Spacer()
+                Button("Cancel", action: close).buttonStyle(.shadowGhostSmall)
+                Button { Task { await download() } } label: { Label("Download…", systemImage: "arrow.down.to.line") }
+                    .buttonStyle(.shadowSecondarySmall)
+                    .disabled(parts.isEmpty || busy != nil)
+                Button { Task { await share() } } label: { Label("Share…", systemImage: "square.and.arrow.up") }
+                    .buttonStyle(.shadowPrimarySmall)
+                    .disabled(parts.isEmpty || busy != nil)
+            }
+        }
+        .padding(24)
+    }
+
+    private func toggle(_ p: MeetingExport.Part) {
+        if parts.contains(p) { parts.remove(p) } else { parts.insert(p) }
+    }
+
+    private func icon(_ p: MeetingExport.Part) -> String {
+        switch p {
+        case .notes: return "text.badge.star"
+        case .transcript: return "text.quote"
+        case .recording: return meeting.hasVideo ? "video" : "waveform"
+        case .slides: return "rectangle.on.rectangle"
+        case .evidence: return "doc.richtext"
+        }
+    }
+
+    private func title(_ p: MeetingExport.Part) -> String {
+        switch p {
+        case .notes: return "Notes"
+        case .transcript: return "Transcript"
+        case .recording: return meeting.hasVideo ? "Video with audio" : "Audio"
+        case .slides: return "Slides"
+        case .evidence: return "Evidence pack"
+        }
+    }
+
+    private func detail(_ p: MeetingExport.Part) -> String {
+        switch p {
+        case .notes: return "Summary, decisions, action items and open questions (Markdown)"
+        case .transcript: return "Who said what, with times (text)"
+        case .recording: return meeting.hasVideo ? "One MP4 with the screen and everyone's voices" : "One M4A with everyone's voices"
+        case .slides: return "\(meeting.slideFiles.count) slide\(meeting.slideFiles.count == 1 ? "" : "s") captured during the call (PNG)"
+        case .evidence: return "PDF with notes and the quotes that back them"
+        }
+    }
+
+    private func share() async {
+        busy = "Preparing files…"
+        defer { busy = nil }
+        do {
+            let temp = FileManager.default.temporaryDirectory.appendingPathComponent("Shadow-share-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+            let result = try await MeetingExport.write(meeting, parts: parts, into: temp) { busy = $0 }
+            close()
+            SharePicker.show(result.files)
+        } catch {
+            overlay?.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill")
+        }
+    }
+
+    private func download() async {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Save here"
+        panel.message = "Shadow puts the files in a new folder named after the meeting."
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        guard panel.runModal() == .OK, let dir = panel.url else { return }
+        busy = "Saving…"
+        defer { busy = nil }
+        do {
+            let result = try await MeetingExport.write(meeting, parts: parts, into: dir) { busy = $0 }
+            close()
+            NSWorkspace.shared.activateFileViewerSelecting([result.folder])
+            overlay?.showToast("Saved to \(dir.lastPathComponent)")
+        } catch {
+            overlay?.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill")
+        }
     }
 }
