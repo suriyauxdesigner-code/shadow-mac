@@ -85,7 +85,7 @@ enum TaskService {
         }
     }
 
-    // MARK: Quick add ("Design review !high *hard ~2h #ux +Lune SDK ^tomorrow")
+    // MARK: Quick add ("Design review !high *hard ~2h #ux +Atlas ^tomorrow")
 
     struct Parsed {
         var title: String

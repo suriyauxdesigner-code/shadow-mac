@@ -515,6 +515,7 @@ private struct RecordingPill: View {
             }
             .buttonStyle(.plain)
             .help(recorder.isPaused ? "Resume" : "Pause")
+            .accessibilityLabel(recorder.isPaused ? "Resume recording" : "Pause recording")
             Button {
                 Task { await MeetingRecorder.shared.stop() }
             } label: {
@@ -523,6 +524,7 @@ private struct RecordingPill: View {
             }
             .buttonStyle(.plain)
             .help("Stop and write notes")
+            .accessibilityLabel("Stop recording and write notes")
             Image(systemName: expanded ? "chevron.up" : "chevron.down")
                 .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
                 .help(expanded ? "Close the live panel" : "Open the live panel · drag anywhere to move")

@@ -102,7 +102,7 @@ struct YouSettings: View {
     var body: some View {
         SettingsGroup(title: "You") {
             SettingRow(title: "Your name", detail: "As people say it in meetings. Shadow uses it to tell your promises from other people's.") {
-                TextField("e.g. Suriya", text: $name).textFieldStyle(.shadow).frame(width: 200)
+                TextField("e.g. Priya", text: $name).textFieldStyle(.shadow).frame(width: 200)
             }
             Hairline()
             SettingSwitchRow(title: "End-of-day nudge", detail: "A notification on weekdays: what you promised today, what's due tomorrow, what's overdue.", isOn: $nudge)
@@ -575,7 +575,7 @@ private struct FigmaSettings: View {
             Hairline()
             VStack(alignment: .leading, spacing: 8) {
                 Text("Work files contain").font(.sBodyStrong)
-                TextField("e.g. Lune, Pulse, Mountain", text: $work).textFieldStyle(.shadow)
+                TextField("e.g. Atlas, Orion, Northwind", text: $work).textFieldStyle(.shadow)
                 Text("Comma separated. Matching files count as Work; others as Personal. Leave empty to treat all as Work.").font(.sCaption).foregroundStyle(Theme.gray)
             }
             .padding(.vertical, 16)
@@ -609,6 +609,57 @@ private struct PrivacySettings: View {
         }
         Text("No accounts are connected. Your documents, notes, meetings and tasks never leave this Mac. The only downloads are the one-time AI, speech and search models.")
             .font(.sCaption).foregroundStyle(Theme.gray)
+        StorageSettings()
+    }
+}
+
+/// What Shadow keeps on this Mac, and how long recordings are kept.
+private struct StorageSettings: View {
+    @Environment(\.modelContext) private var context
+    @AppStorage("recordingRetentionDays") private var retention = 0
+    @State private var summary = StorageSummary()
+    @State private var bytes: Int64?
+
+    private let choices: [(String, Int)] = [("Keep", 0), ("30 days", 30), ("90 days", 90), ("1 year", 365)]
+
+    var body: some View {
+        SettingsGroup(title: "What Shadow stores") {
+            VStack(alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), alignment: .leading, spacing: 12) {
+                    stat("Meetings", summary.meetings, detail: "\(summary.recordings) with audio")
+                    stat("Commitments", summary.commitments)
+                    stat("Decisions", summary.decisions)
+                    stat("Documents", summary.documents)
+                    stat("Notes", summary.notes)
+                    stat("Dictations", summary.dictations)
+                }
+                Text(bytes.map { "About \(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)) on disk, not counting the AI models. Everything is in one folder you can back up or delete." }
+                     ?? "Working out the size…")
+                    .font(.sCaption).foregroundStyle(Theme.gray)
+            }
+            .padding(.vertical, 12)
+            Hairline()
+            SettingRow(title: "Delete recordings after", detail: "Removes old meeting audio and video. Notes, transcripts, decisions and commitments stay.") {
+                PillTabs(options: choices.map(\.0), selection: Binding(
+                    get: { choices.first { $0.1 == retention }?.0 ?? "Keep" },
+                    set: { label in
+                        retention = choices.first { $0.0 == label }?.1 ?? 0
+                        Retention.run(context)
+                        summary = StorageSummary.load(context)
+                    }), title: { $0 })
+            }
+        }
+        .task {
+            summary = StorageSummary.load(context)
+            bytes = await StorageSummary.diskUsage()
+        }
+    }
+
+    private func stat(_ label: String, _ value: Int, detail: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(value)").font(.sTitleM).foregroundStyle(Theme.ink).monospacedDigit()
+            Text(detail.map { "\(label) · \($0)" } ?? label).font(.sCaption).foregroundStyle(Theme.gray)
+        }
     }
 }
 

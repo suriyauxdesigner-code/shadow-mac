@@ -22,8 +22,11 @@ struct AskView: View {
         HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    PageHeader(title: "Ask", subtitle: "Questions answered only from your \(space.title) documents, meetings, notes and decisions — with sources you can check.")
+                    PageHeader(title: "Ask", subtitle: "Find anything from your meetings, decisions, commitments and documents. Press Return for a written answer with sources you can check.")
                     askBox
+                    if !busy && question.trimmingCharacters(in: .whitespaces).count >= 2 {
+                        InstantSearch(query: question, scope: scope)
+                    }
                     if busy {
                         HStack(spacing: 12) {
                             Spinner(size: 14)
@@ -32,7 +35,9 @@ struct AskView: View {
                         }
                     }
                     if let error { ErrorBanner(message: error) { self.error = nil } }
-                    if let entry = current ?? (busy ? nil : entries.first) {
+                    if !question.isEmpty && !busy {
+                        EmptyView()
+                    } else if let entry = current ?? (busy ? nil : entries.first) {
                         AnswerCard(entry: entry)
                     } else if !busy {
                         suggestions
@@ -56,13 +61,13 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "sparkle.magnifyingglass").font(.system(size: 16)).foregroundStyle(Theme.accentText).padding(.top, 4)
-                TextField("Ask anything about your work…", text: $question, axis: .vertical)
+                TextField("Search or ask about your work…", text: $question, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.sTitleM)
                     .lineLimit(1...4)
                     .focused($focused)
                     .onSubmit { Task { await run() } }
-                Button { Task { await run() } } label: { Label("Ask", systemImage: "arrow.up") }
+                Button { Task { await run() } } label: { Label("Answer", systemImage: "arrow.up") }
                     .buttonStyle(.shadowPrimarySmall)
                     .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
@@ -237,5 +242,147 @@ struct AnswerCard: View {
         case "decision": nav.go(.decisions, search: c.sourceTitle)
         default: break
         }
+    }
+}
+
+// MARK: - Search first: instant matches while you type
+
+/// Local keyword matches across meetings, decisions, commitments, notes and documents, shown as you type.
+/// Nothing leaves the Mac and no model runs; press Return for a written answer with sources.
+struct InstantSearch: View {
+    var query: String
+    var scope: String
+    @Query(sort: \Meeting.startedAt, order: .reverse) private var meetings: [Meeting]
+    @Query(sort: \Decision.decidedAt, order: .reverse) private var decisions: [Decision]
+    @Query(sort: \TaskItem.createdAt, order: .reverse) private var tasks: [TaskItem]
+    @Query(sort: \Note.updatedAt, order: .reverse) private var notes: [Note]
+    @Query(sort: \StoredDocument.importedAt, order: .reverse) private var documents: [StoredDocument]
+    @State private var hits: [Hit] = []
+
+    struct Hit: Identifiable {
+        var id: String
+        var kind: String
+        var icon: String
+        var title: String
+        var snippet: String
+        var date: Date
+        var open: () -> Void
+    }
+
+    private static let stop: Set<String> = ["the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "is", "are", "was", "were",
+                                           "what", "did", "do", "does", "we", "i", "my", "our", "about", "with", "why", "how", "when",
+                                           "who", "which", "that", "this", "it", "be", "last", "week"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !hits.isEmpty {
+                HStack {
+                    Text("Matches on this Mac").font(.sCaptionStrong).foregroundStyle(Theme.muted)
+                    Spacer()
+                    Text("Return for a written answer").font(.sCaption).foregroundStyle(Theme.muted)
+                }
+                VStack(spacing: 0) {
+                    ForEach(hits) { h in
+                        HoverRow(height: 56) {
+                            HStack(spacing: 12) {
+                                Image(systemName: h.icon).font(.system(size: 12)).foregroundStyle(Theme.gray)
+                                    .frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: 8).fill(Theme.soft))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 8) {
+                                        Text(h.title).font(.sBodySStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                                        Text(h.kind).font(.sCaption).foregroundStyle(Theme.muted)
+                                    }
+                                    if !h.snippet.isEmpty {
+                                        Text(h.snippet).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                Text(h.date.formatted(.relative(presentation: .named))).font(.sCaption).foregroundStyle(Theme.muted)
+                            }
+                        } action: { h.open() }
+                    }
+                }
+                .padding(4)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            }
+        }
+        .task(id: query + "|" + scope) {
+            try? await Task.sleep(for: .milliseconds(180))
+            if Task.isCancelled { return }
+            hits = search()
+        }
+    }
+
+    private func words() -> [String] {
+        query.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count >= 2 && !Self.stop.contains($0) }
+    }
+
+    private static func snippet(_ text: String, word: String) -> String {
+        let flat = text.replacingOccurrences(of: "\n", with: " ")
+        guard let r = flat.range(of: word, options: .caseInsensitive) else { return String(flat.prefix(110)) }
+        let start = flat.index(r.lowerBound, offsetBy: -50, limitedBy: flat.startIndex) ?? flat.startIndex
+        let end = flat.index(r.upperBound, offsetBy: 70, limitedBy: flat.endIndex) ?? flat.endIndex
+        let lead = start == flat.startIndex ? "" : "…"
+        let tail = end == flat.endIndex ? "" : "…"
+        return lead + String(flat[start..<end]) + tail
+    }
+
+    private func search() -> [Hit] {
+        let w = words()
+        guard !w.isEmpty else { return [] }
+        func matches(_ text: String) -> Bool { let t = text.lowercased(); return w.allSatisfy(t.contains) }
+        let nav = AppNav.shared
+        var out: [Hit] = []
+        let all = scope == "Everything"
+        if all || scope == "Meetings" {
+            for m in meetings where !m.isBusy {
+                let n = m.notes
+                let text = [m.title, n?.summary ?? "", (n?.decisions ?? []).map(\.text).joined(separator: ". "),
+                            (n?.actions ?? []).map(\.title).joined(separator: ". "), (n?.points ?? []).map(\.text).joined(separator: ". ")]
+                    .joined(separator: " · ")
+                if matches(text) {
+                    let id = m.id
+                    out.append(Hit(id: "m" + id.uuidString, kind: "Meeting", icon: "waveform", title: m.title.isEmpty ? "Meeting" : m.title,
+                                   snippet: Self.snippet(n?.summary ?? text, word: w[0]), date: m.startedAt) { nav.openMeeting(id) })
+                }
+            }
+        }
+        if all || scope == "Decisions" {
+            for d in decisions {
+                let text = [d.title, d.context, d.outcome, d.rationale].joined(separator: " · ")
+                if matches(text) {
+                    let id = d.id
+                    out.append(Hit(id: "d" + id.uuidString, kind: "Decision", icon: "signpost.right", title: d.displayTitle,
+                                   snippet: Self.snippet(d.outcome.isEmpty ? text : d.outcome, word: w[0]), date: d.decidedAt) { nav.openDecision(id) })
+                }
+            }
+        }
+        if all {
+            for t in tasks where matches(t.title + " " + t.details) {
+                out.append(Hit(id: "t" + t.id.uuidString, kind: t.isDone ? "Commitment · done" : "Commitment", icon: "checkmark.circle",
+                               title: t.title, snippet: t.details.isEmpty ? (t.sourceTitle.map { "From \($0)" } ?? "") : Self.snippet(t.details, word: w[0]),
+                               date: t.createdAt) { nav.go(.tasks, search: t.title) })
+            }
+        }
+        if all || scope == "Notes" {
+            for n in notes where matches(n.title + " " + n.body) {
+                out.append(Hit(id: "n" + n.id.uuidString, kind: "Note", icon: "note.text", title: n.displayTitle,
+                               snippet: Self.snippet(n.body, word: w[0]), date: n.updatedAt) { nav.go(.notes, search: n.displayTitle) })
+            }
+        }
+        if all || scope == "Documents" {
+            for doc in documents {
+                let inTitle = matches(doc.title)
+                let page = inTitle ? nil : doc.pages.firstIndex(where: matches)
+                guard inTitle || page != nil else { continue }
+                let snip = page.map { Self.snippet(doc.pages[$0], word: w[0]) } ?? ""
+                let label = page.map { "\(doc.unitName) \($0 + 1)" } ?? "Document"
+                out.append(Hit(id: "f" + doc.id.uuidString, kind: label, icon: "doc.text", title: doc.title,
+                               snippet: snip, date: doc.importedAt) { nav.go(.library, search: doc.title) })
+            }
+        }
+        return Array(out.sorted { $0.date > $1.date }.prefix(8))
     }
 }

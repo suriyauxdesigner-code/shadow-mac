@@ -88,6 +88,17 @@ enum Startup {
         if changed { try? context.save() }
     }
 
+    /// New installs start with the smaller, faster model (3.3 GB). Existing setups keep theirs.
+    @MainActor
+    private static func chooseStarterModel(_ context: ModelContext) {
+        let d = UserDefaults.standard
+        guard d.string(forKey: "ollamaModel") == nil, !FileStore.isDemo, !Welcome.done else { return }
+        let meetings = (try? context.fetchCount(FetchDescriptor<Meeting>())) ?? 0
+        let tasks = (try? context.fetchCount(FetchDescriptor<TaskItem>())) ?? 0
+        guard meetings + tasks == 0, Commitments.myName.isEmpty else { return }
+        d.set("qwen3.5:4b", forKey: "ollamaModel")
+    }
+
     static func run() async {
         guard !done else { return }
         done = true
@@ -100,10 +111,12 @@ enum Startup {
         DictationController.shared.registerShortcuts()
         WritingAssistant.shared.start()
         await numberDecisions(container.mainContext)
+        await chooseStarterModel(container.mainContext)
         await DemoSeeder.shared.seedIfNeeded()
         await V2Migration.runIfNeeded(container.mainContext)
         await MenuBarStatus.shared.start()
         await FollowThrough.shared.start()
+        await Retention.run(container.mainContext)
         // v2: the Figma helper and Screenshot inbox pages are gone, so their watchers no longer run.
         Updater.shared.checkInBackground()
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])

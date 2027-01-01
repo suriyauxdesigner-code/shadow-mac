@@ -342,7 +342,7 @@ enum DemoVoices {
         for line in lines {
             let buffers = await synthesize(line.text, voice: voiceFor[line.speaker])
             let frames = buffers.reduce(0) { $0 + Double($1.frameLength) / $1.format.sampleRate }
-            let isYou = line.speaker == "You" || line.speaker.lowercased().hasPrefix("suriya")
+            let isYou = line.speaker == "You"
             for b in buffers {
                 (isYou ? you : others).append(b)
                 if let silent = silence(like: b) { (isYou ? others : you).append(silent) }

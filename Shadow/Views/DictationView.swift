@@ -141,7 +141,7 @@ struct DictationView: View {
     }
 
     private var vocabularyCard: some View {
-        Card("Your words", subtitle: "Names and terms Whisper should spell your way (e.g. Lune, Pulse, Figma).") {
+        Card("Your words", subtitle: "Names and terms Whisper should spell your way (e.g. Atlas, Orion, Figma).") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     TextField("Word", text: $newWord).textFieldStyle(.shadow)

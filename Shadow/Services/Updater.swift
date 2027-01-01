@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Observation
+import CryptoKit
 
 /// Checks GitHub Releases for a newer Shadow and installs it in place.
 /// Only code comes from GitHub; your data stays in ~/Library/Application Support/Shadow.
@@ -24,6 +25,8 @@ final class Updater {
     private(set) var phase: Phase = .idle
     private(set) var lastChecked: Date?
     private var downloadURL: URL?
+    /// GitHub's SHA-256 for the release file ("sha256:…"), used to check the download before installing.
+    private var expectedDigest: String?
 
     var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
@@ -65,6 +68,8 @@ final class Updater {
             let assets = json["assets"] as? [[String: Any]] ?? []
             let dmg = assets.first { ($0["name"] as? String)?.hasSuffix(".dmg") == true }
             downloadURL = (dmg?["browser_download_url"] as? String).flatMap(URL.init(string:))
+                .flatMap { $0.host == "github.com" && $0.path.hasPrefix("/\(Self.repo)/releases/") ? $0 : nil }
+            expectedDigest = (dmg?["digest"] as? String).flatMap { $0.hasPrefix("sha256:") ? String($0.dropFirst(7)).lowercased() : nil }
             lastChecked = Date()
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "updaterLastCheck")
             if Self.isNewer(latest, than: currentVersion), downloadURL != nil {
@@ -98,12 +103,28 @@ final class Updater {
                 Task { @MainActor in Updater.shared.phase = .downloading(fraction) }
             }
             phase = .installing
+            if let expected = expectedDigest {
+                let actual = try await Task.detached { try Self.sha256(of: dmg) }.value
+                guard actual == expected else {
+                    try? FileManager.default.removeItem(at: dmg)
+                    throw RuntimeError("The download didn’t match GitHub’s checksum, so it wasn’t installed. Try again later.")
+                }
+            }
             let newApp = try await Task.detached { try Self.extractApp(from: dmg) }.value
             try? FileManager.default.removeItem(at: dmg)
             try relaunch(replacingWith: newApp)
         } catch {
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// SHA-256 of a file, read in 1 MB pieces.
+    nonisolated static func sha256(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// Mounts the DMG, copies Shadow.app out of it, unmounts.
@@ -117,6 +138,10 @@ final class Updater {
             .first(where: { $0.pathExtension == "app" }) else {
             throw RuntimeError("The download didn’t contain the app.")
         }
+        // Only install Shadow itself.
+        let ours = Bundle.main.bundleIdentifier
+        let theirs = Bundle(url: app)?.bundleIdentifier
+        guard ours != nil, theirs == ours else { throw RuntimeError("The download wasn’t Shadow, so it wasn’t installed.") }
         let staged = fm.temporaryDirectory.appendingPathComponent("Shadow-update-\(UUID().uuidString).app")
         try run("/usr/bin/ditto", [app.path, staged.path])
         // Sign with this Mac's own key so macOS keeps Shadow's permissions after the update.

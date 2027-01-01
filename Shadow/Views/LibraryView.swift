@@ -234,7 +234,7 @@ struct DocumentDetailView: View {
                 .font(.sDisplay)
                 .textFieldStyle(.plain)
             HStack(spacing: 12) {
-                TextField("Project (e.g. Lune SDK)", text: $doc.project)
+                TextField("Project (e.g. Atlas app)", text: $doc.project)
                     .textFieldStyle(.shadow)
                     .frame(width: 220)
                 Text("\(doc.pages.count) \(doc.unitName.lowercased())(s) · \(FileStore.formattedSize(doc.sizeBytes))")

@@ -41,7 +41,8 @@ enum Assistant {
             lines.append("\(formatter.string(from: day)):")
             lines.append(contentsOf: tasks.map { "- \($0.title)" })
         }
-        let input = """
+        let role = UserDefaults.standard.string(forKey: "workRole") ?? ""
+        let input = (role.isEmpty || role == "Other" ? "" : "The writer works in \(role). Use the words people in \(role) use.\n") + """
         Finished this week:
         \(lines.isEmpty ? "(none)" : lines.joined(separator: "\n"))
         Still open:

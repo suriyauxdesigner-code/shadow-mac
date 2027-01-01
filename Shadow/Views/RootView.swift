@@ -119,6 +119,8 @@ var appVersion: String {
 
 struct RootView: View {
     @State private var nav = AppNav.shared
+    @Environment(\.modelContext) private var context
+    @State private var showWelcome = false
 
     /// v2 is work-only; older Personal/Study items were moved into Work at startup.
     private let space: Space = .work
@@ -142,6 +144,10 @@ struct RootView: View {
         .shadowSheet(isPresented: $nav.showPalette, width: 620) {
             CommandPalette(space: space)
         }
+        .shadowSheet(isPresented: $showWelcome, width: 600) {
+            WelcomeView { showWelcome = false }
+        }
+        .onAppear { if Welcome.shouldShow(context) { showWelcome = true } }
         .background { PageShortcuts() }
         .overlayHost()
     }
@@ -475,6 +481,8 @@ struct TopBar: View {
                 Image(systemName: "bell")
             }
             .buttonStyle(IconButtonStyle())
+            .help("Recent activity")
+            .accessibilityLabel("Recent activity")
             .shadowPopover(isPresented: $showActivity, width: 360) {
                 ActivityPopover()
             }
@@ -711,5 +719,6 @@ struct AppearanceButton: View {
         }
         .buttonStyle(IconButtonStyle())
         .help(scheme == .dark ? "Switch to light mode" : "Switch to dark mode")
+        .accessibilityLabel(scheme == .dark ? "Switch to light mode" : "Switch to dark mode")
     }
 }

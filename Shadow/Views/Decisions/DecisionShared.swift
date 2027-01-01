@@ -46,7 +46,8 @@ struct PersonAvatar: View {
     var name: String
     var size: CGFloat = 22
     var body: some View {
-        let you = name == "You" || name.lowercased().hasPrefix("suriya")
+        let me = Commitments.myName.split(separator: " ").first.map { $0.lowercased() } ?? ""
+        let you = name == "You" || (!me.isEmpty && name.lowercased().hasPrefix(me))
         Text(initials(name))
             .font(.system(size: size * 0.4, weight: .semibold))
             .foregroundStyle(you ? Color.white : Theme.invFg)
