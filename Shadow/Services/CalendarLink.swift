@@ -56,12 +56,12 @@ final class CalendarLink {
         }
     }
 
-    /// Timed events from an hour ago to the end of tomorrow. Cached for a minute.
+    /// Timed events from the start of today to the end of tomorrow. Cached for a minute.
     func events() -> [Event] {
         guard isOn else { return [] }
         if Date().timeIntervalSince(cachedAt) < 60 { return cached }
         let cal = Calendar.current
-        let from = Date().addingTimeInterval(-3600)
+        let from = cal.startOfDay(for: .now)
         let to = cal.date(byAdding: .day, value: 2, to: cal.startOfDay(for: .now)) ?? Date().addingTimeInterval(86400)
         let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
         let list = store.events(matching: predicate)
