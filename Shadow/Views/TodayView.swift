@@ -107,16 +107,16 @@ struct TodayView: View {
 
     private var statTiles: some View {
         HStack(spacing: 16) {
-            StatTile(icon: "checkmark.circle", label: "Due today", value: due.count,
+            DashStat(icon: "checkmark.circle", label: "Due today", value: due.count,
                      detail: overdueCount > 0 ? "\(overdueCount) overdue" : "Commitments",
                      tint: overdueCount > 0 ? Theme.redText : Theme.ink, alert: overdueCount > 0) { nav.go(.tasks) }
-            StatTile(icon: "tray", label: "To confirm", value: pending.count + captured.count,
+            DashStat(icon: "tray", label: "To confirm", value: pending.count + captured.count,
                      detail: "Promises and decisions heard", tint: Theme.ink, alert: pending.count + captured.count > 0) {
                 nav.go(.meetings)
             }
-            StatTile(icon: "waveform", label: "Meetings today", value: timeline.count,
+            DashStat(icon: "waveform", label: "Meetings today", value: timeline.count,
                      detail: timelineDetail, tint: Theme.ink, alert: false) { nav.go(.meetings) }
-            StatTile(icon: "signpost.right", label: "Decided this week", value: decidedThisWeek,
+            DashStat(icon: "signpost.right", label: "Decided this week", value: decidedThisWeek,
                      detail: reviews.isEmpty ? "No reviews due" : "\(reviews.count) review\(reviews.count == 1 ? "" : "s") due",
                      tint: Theme.ink, alert: !reviews.isEmpty) { nav.go(.decisions) }
         }
@@ -486,7 +486,7 @@ struct TodayView: View {
 // MARK: - Dashboard pieces
 
 /// A clickable number at the top of Today.
-struct StatTile: View {
+struct DashStat: View {
     var icon: String
     var label: String
     var value: Int

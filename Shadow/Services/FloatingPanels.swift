@@ -133,8 +133,9 @@ final class FloatingPanels {
     }
 
     /// Puts a panel where it was last dragged on this display, or at its default spot.
-    private func place(_ panel: ShadowPanel, top: CGFloat, centered: Bool = true, right: CGFloat? = nil, bottom: CGFloat? = nil) {
-        guard let screen = NSScreen.main else { return }
+    private func place(_ panel: ShadowPanel, top: CGFloat, centered: Bool = true, right: CGFloat? = nil, bottom: CGFloat? = nil,
+                       on target: NSScreen? = nil) {
+        let screen = target ?? ActiveScreen.current
         let visible = screen.visibleFrame
         let size = panel.frame.size
         if let saved = PanelPositions.saved(panel.positionID, on: screen) {
@@ -174,7 +175,7 @@ final class FloatingPanels {
         }
         guard let hud else { return }
         let follow = UserDefaults.standard.bool(forKey: "hudFollowsField")
-        if follow, let caret = TextInserter.caretRect(), let screen = NSScreen.screens.first(where: { $0.frame.contains(caret.origin) }) ?? NSScreen.main {
+        if follow, let caret = TextInserter.caretRect(), let screen = NSScreen.screens.first(where: { $0.frame.contains(caret.origin) }) ?? Optional(ActiveScreen.current) {
             // Just below the text you're typing into.
             let frame = NSRect(x: caret.minX - 24, y: caret.minY - hud.frame.height - 8, width: hud.frame.width, height: hud.frame.height)
             hud.setFrame(PanelPositions.clamp(frame, in: screen.visibleFrame), display: false)
@@ -219,6 +220,35 @@ final class FloatingPanels {
     func hideRecordingPill() {
         pill?.orderOut(nil)
         pill = nil
+    }
+
+    private var activationObserver: NSObjectProtocol?
+
+    /// When you switch to an app on the other display, the pill and the "Take notes?" prompt move there
+    /// (to the spot you last left them on that display).
+    func followActiveScreen() {
+        guard activationObserver == nil else { return }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+            let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+            Task { @MainActor in
+                // Give the app a moment to bring its window forward.
+                try? await Task.sleep(for: .milliseconds(300))
+                FloatingPanels.shared.moveToActiveScreen(pid: pid)
+            }
+        }
+    }
+
+    func moveToActiveScreen(pid: pid_t?) {
+        guard let pid, pid != ProcessInfo.processInfo.processIdentifier,
+              let target = ActiveScreen.screen(ofApp: pid) else { return }
+        if let pill, pill.isVisible, pill.screen != target, pill.frame.height < 100 {
+            PanelPositions.save(pill)
+            place(pill, top: 10, right: 16, on: target)
+        }
+        if let prompt, prompt.isVisible, prompt.screen != target {
+            place(prompt, top: 12, right: 16, on: target)
+        }
     }
 
     /// Grows the pill into the live panel towards free space: the pill's corner nearest the
@@ -667,5 +697,46 @@ private struct QuickCaptureView: View {
         chosen = nil
         FloatingPanels.shared.hideQuickCapture()
         Notifier.post(title: "Saved to Shadow", body: "\(saved.rawValue) saved.")
+    }
+}
+
+
+// MARK: - Which display you're using
+
+/// The display you're working on: where the front app's front window is, else where the mouse is.
+/// Floating windows open there, so on a two-monitor setup they appear on the screen you're using.
+enum ActiveScreen {
+    @MainActor
+    static var current: NSScreen {
+        if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+           let s = screen(ofApp: front.processIdentifier) {
+            return s
+        }
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
+    }
+
+    /// Screen holding the app's frontmost normal window (from the window list, no Accessibility needed).
+    @MainActor
+    static func screen(ofApp pid: pid_t) -> NSScreen? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        // The list is front to back, so the first big enough window of the app is its front window.
+        for info in list {
+            guard (info[kCGWindowOwnerPID as String] as? pid_t) == pid,
+                  (info[kCGWindowLayer as String] as? Int) == 0,
+                  let b = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let w = b["Width"], let h = b["Height"], w > 120, h > 80,
+                  let x = b["X"], let y = b["Y"] else { continue }
+            return screen(containingCGPoint: CGPoint(x: x + w / 2, y: y + h / 2))
+        }
+        return nil
+    }
+
+    /// Window-list coordinates start at the top-left of the main display; AppKit's start at the bottom-left.
+    @MainActor
+    static func screen(containingCGPoint p: CGPoint) -> NSScreen? {
+        guard let primary = NSScreen.screens.first else { return nil }
+        let flipped = NSPoint(x: p.x, y: primary.frame.maxY - p.y)
+        return NSScreen.screens.first { NSMouseInRect(flipped, $0.frame, false) }
     }
 }

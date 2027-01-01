@@ -197,14 +197,25 @@ final class SystemCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
 
     /// - Parameters:
     ///   - appBundleID: when given and `wholeScreen` is false, only the call app's windows are recorded.
-    func start(audioURL: URL, videoURL: URL?, slidesFolder: URL?, appBundleID: String?, wholeScreen: Bool = false) async throws {
+    ///   - preferredDisplay: the display you're using (CGDirectDisplayID); used when the call window can't be found.
+    func start(audioURL: URL, videoURL: URL?, slidesFolder: URL?, appBundleID: String?, wholeScreen: Bool = false,
+               preferredDisplay: UInt32? = nil) async throws {
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         } catch {
             throw CaptureError.screenPermission
         }
-        guard let display = content.displays.first else { throw CaptureError.noDisplay }
+        if cancelled { throw CancellationError() }
+        // Record the display the call window is on (two-monitor setups), else the one you're using.
+        let callWindow = appBundleID.flatMap { id in
+            content.windows
+                .filter { $0.owningApplication?.bundleIdentifier == id && $0.isOnScreen && $0.windowLayer == 0 && $0.frame.width > 200 }
+                .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        }
+        let byWindow = callWindow.flatMap { w in content.displays.first { $0.frame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) } }
+        let byPreference = preferredDisplay.flatMap { id in content.displays.first { $0.displayID == id } }
+        guard let display = byWindow ?? byPreference ?? content.displays.first else { throw CaptureError.noDisplay }
         let me = Bundle.main.bundleIdentifier
         let filter: SCContentFilter
         if !wholeScreen, let appBundleID, let app = content.applications.first(where: { $0.bundleIdentifier == appBundleID }) {
@@ -239,9 +250,14 @@ final class SystemCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await stream.startCapture()
         self.stream = stream
+        try await stream.startCapture()
+        // Gave up on us while starting (timeout): shut straight down.
+        if cancelled { await stop(); throw CancellationError() }
     }
+
+    /// Set by stop(); a start that is still running checks it and shuts down.
+    private var cancelled = false
 
     /// Turns video on (creates the file the first time) or resumes it.
     func setVideo(_ on: Bool, url: URL) {
@@ -309,6 +325,7 @@ final class SystemCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     }
 
     func stop() async {
+        cancelled = true
         if let stream { try? await stream.stopCapture() }
         stream = nil
         audioSink?.close()
@@ -391,15 +408,17 @@ final class SystemCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             }
             if diff > 0.06 {
                 lastThumb = thumb
-                if let cg = ciContext.createCGImage(image, from: image.extent) {
-                    let name = "slide-\(slideFiles.count + 1).png"
-                    let url = slidesFolder.appendingPathComponent(name)
-                    let rep = NSBitmapImageRep(cgImage: cg)
-                    if let data = rep.representation(using: .png, properties: [:]) {
-                        try? data.write(to: url)
-                        slideFiles.append(name)
-                        onSlide?(name)
-                    }
+                // Encoding a full-size PNG is slow; do it off the capture queue so frames and audio keep flowing.
+                let name = "slide-\(slideFiles.count + 1).png"
+                let url = slidesFolder.appendingPathComponent(name)
+                slideFiles.append(name)
+                let context = ciContext
+                let callback = onSlide
+                DispatchQueue.global(qos: .utility).async {
+                    guard let cg = context.createCGImage(image, from: image.extent),
+                          let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { return }
+                    try? data.write(to: url)
+                    callback?(name)
                 }
             }
         }

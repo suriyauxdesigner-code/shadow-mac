@@ -57,9 +57,23 @@ final class WritingAssistant {
 
     // MARK: Watching the focused field
 
+    /// What the focused field looks like right now, read off the main thread.
+    private struct FieldRead: @unchecked Sendable {
+        var element: AXUIElement
+        var value: String
+        var frame: CGRect?
+    }
+
+    private var reading = false
+
     private func tick() {
         guard Self.enabled, TextInserter.isTrusted, !DictationController.shared.isActive else {
             if !DictationController.shared.isActive { hideAll() }
+            return
+        }
+        // During a call the browser is busy; stay out of its way (and out of screen shares).
+        if MeetingRecorder.shared.isRecording || MeetingRecorder.shared.detectedApp != nil {
+            if !panelOpen { hideAll() }
             return
         }
         guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
@@ -68,19 +82,38 @@ final class WritingAssistant {
         }
         let name = (app.localizedName ?? "").lowercased()
         if Self.skipped.contains(where: { name == $0 }) { hideAll(); return }
+        guard !reading else { return }
+        reading = true
         enableAccessibility(app.processIdentifier)
+        let appName = app.localizedName ?? ""
+        // Accessibility calls can block while an app is busy, so they never run on the main thread.
+        Task.detached(priority: .userInitiated) {
+            var read: FieldRead?
+            if let el = Self.focusedElement(), Self.isEditableText(el), let value = Self.string(el, kAXValueAttribute) {
+                read = FieldRead(element: el, value: value, frame: Self.axFrame(el))
+            }
+            let result = read
+            await MainActor.run {
+                WritingAssistant.shared.reading = false
+                WritingAssistant.shared.apply(result, appName: appName)
+            }
+        }
+    }
 
-        guard let el = Self.focusedElement(), Self.isEditableText(el), let value = Self.string(el, kAXValueAttribute) else {
+    private func apply(_ read: FieldRead?, appName name: String) {
+        guard let read else {
             missCount += 1
             if missCount > 2 && !panelOpen { hideAll() }
             return
         }
+        let el = read.element
+        let value = read.value
         missCount = 0
         if let d = dismissed, CFEqual(d, el) { hideBadge(); return }
 
         if element == nil || !CFEqual(element!, el) {
             element = el
-            appName = app.localizedName ?? ""
+            appName = name
             text = value
             fixes = []
             checkedText = ""
@@ -95,7 +128,7 @@ final class WritingAssistant {
             state = .typing
             scheduleCheck(after: 1.3)
         }
-        if let frame = Self.frame(el) { fieldFrame = frame }
+        if let frame = read.frame { fieldFrame = Self.flip(frame) }
         showBadge()
     }
 
@@ -253,7 +286,7 @@ final class WritingAssistant {
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
 
-    static func focusedElement() -> AXUIElement? {
+    nonisolated static func focusedElement() -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success, let value,
@@ -261,13 +294,13 @@ final class WritingAssistant {
         return (value as! AXUIElement)
     }
 
-    static func string(_ el: AXUIElement, _ attr: String) -> String? {
+    nonisolated static func string(_ el: AXUIElement, _ attr: String) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, attr as CFString, &value) == .success else { return nil }
         return value as? String
     }
 
-    static func isEditableText(_ el: AXUIElement) -> Bool {
+    nonisolated static func isEditableText(_ el: AXUIElement) -> Bool {
         let role = string(el, kAXRoleAttribute) ?? ""
         let subrole = string(el, kAXSubroleAttribute) ?? ""
         if subrole == (kAXSecureTextFieldSubrole as String) || role.contains("Secure") { return false }
@@ -277,7 +310,7 @@ final class WritingAssistant {
         return settable.boolValue || role == "AXTextArea" || role == "AXTextField"
     }
 
-    static func selectedRange(_ el: AXUIElement) -> CFRange? {
+    nonisolated static func selectedRange(_ el: AXUIElement) -> CFRange? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, &value) == .success, let value,
               CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
@@ -294,6 +327,17 @@ final class WritingAssistant {
     }
 
     static func frame(_ el: AXUIElement) -> NSRect? {
+        axFrame(el).map(flip)
+    }
+
+    /// AppKit coordinates (bottom-left origin) for an Accessibility rect (top-left origin).
+    static func flip(_ r: CGRect) -> NSRect {
+        let screenHeight = NSScreen.screens.first?.frame.height ?? 0
+        return NSRect(x: r.minX, y: screenHeight - r.minY - r.height, width: r.width, height: r.height)
+    }
+
+    /// The element's rect as Accessibility reports it. Safe off the main thread.
+    nonisolated static func axFrame(_ el: AXUIElement) -> CGRect? {
         var pos: CFTypeRef?
         var size: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &pos) == .success,
@@ -304,8 +348,7 @@ final class WritingAssistant {
         AXValueGetValue(pos as! AXValue, .cgPoint, &p)
         AXValueGetValue(size as! AXValue, .cgSize, &s)
         guard s.width > 20, s.height > 10 else { return nil }
-        let screenHeight = NSScreen.screens.first?.frame.height ?? 0
-        return NSRect(x: p.x, y: screenHeight - p.y - s.height, width: s.width, height: s.height)
+        return CGRect(origin: p, size: s)
     }
 }
 

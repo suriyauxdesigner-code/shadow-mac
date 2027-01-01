@@ -13,7 +13,8 @@ enum MicUsage {
         var name: String
     }
 
-    static func currentUsers() -> [User] {
+    /// - Parameter titles: look up window titles to name Meet/Zoom/Teams calls (Accessibility). Skipped while recording.
+    static func currentUsers(titles: Bool = true) -> [User] {
         let system = AudioObjectID(kAudioObjectSystemObject)
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
@@ -36,7 +37,7 @@ enum MicUsage {
             if bid.hasPrefix("com.apple.") && !bid.contains("FaceTime") && bid != "com.apple.Safari" { continue }
             if owner.processIdentifier == me { continue }
             var name = owner.localizedName ?? bundle
-            if let title = windowTitle(owner.processIdentifier)?.lowercased() {
+            if titles, let title = windowTitle(owner.processIdentifier)?.lowercased() {
                 if title.contains("meet") && (title.contains("google") || title.hasPrefix("meet")) { name = "Google Meet" }
                 else if title.contains("zoom") { name = "Zoom" }
                 else if title.contains("teams") { name = "Teams" }
@@ -94,6 +95,8 @@ enum MicUsage {
     static func windowTitle(_ pid: pid_t) -> String? {
         guard AXIsProcessTrusted() else { return nil }
         let app = AXUIElementCreateApplication(pid)
+        // A busy browser can take seconds to answer; never wait long for a title.
+        AXUIElementSetMessagingTimeout(app, 0.4)
         var win: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &win) == .success, let win,
               CFGetTypeID(win) == AXUIElementGetTypeID() else { return nil }
@@ -206,6 +209,9 @@ final class MeetingRecorder {
 
     func startMonitoring(container: ModelContainer) {
         self.container = container
+        // Accessibility calls wait up to 6 s by default when an app is busy; Shadow never needs more than 1 s.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.0)
+        FloatingPanels.shared.followActiveScreen()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
             MainActor.assumeIsolated { MeetingRecorder.shared.tick() }
@@ -213,10 +219,26 @@ final class MeetingRecorder {
         recoverInterrupted()
     }
 
+    @ObservationIgnored private var scanning = false
+
+    /// Every 3 s: looks for apps using the mic. The scan runs off the main thread so a slow browser
+    /// can never freeze Shadow.
     private func tick() {
         level = mic?.level ?? 0
         othersLevel = system?.level ?? 0
-        let users = MicUsage.currentUsers()
+        guard !scanning else { return }
+        scanning = true
+        let wantTitles = !isRecording
+        Task.detached(priority: .utility) {
+            let users = MicUsage.currentUsers(titles: wantTitles)
+            await MainActor.run {
+                MeetingRecorder.shared.scanning = false
+                MeetingRecorder.shared.handle(users)
+            }
+        }
+    }
+
+    private func handle(_ users: [MicUsage.User]) {
 
         if isRecording {
             // Auto-stop once no other app has used the mic for 20 seconds.
@@ -243,11 +265,18 @@ final class MeetingRecorder {
         // Settings → Recording etiquette → Never record.
         let words = (UserDefaults.standard.string(forKey: "neverRecord") ?? "")
             .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
-        if !words.isEmpty, let title = MicUsage.meetingTitle(user.pid)?.lowercased(), words.contains(where: title.contains) {
-            dismissedPIDs.insert(user.pid)
-            return
-        }
         detectedApp = user
+        if !words.isEmpty {
+            let pid = user.pid
+            Task {
+                let title = await Task.detached(priority: .utility) { MicUsage.meetingTitle(pid) }.value?.lowercased() ?? ""
+                if words.contains(where: title.contains), MeetingRecorder.shared.detectedApp?.pid == pid {
+                    MeetingRecorder.shared.dismissedPIDs.insert(pid)
+                    MeetingRecorder.shared.detectedApp = nil
+                    FloatingPanels.shared.hideMeetingPrompt()
+                }
+            }
+        }
         if Self.autoStart {
             Task { await start(appName: user.name, bundleID: user.bundleID, auto: true) }
         } else {
@@ -265,8 +294,11 @@ final class MeetingRecorder {
     func acceptDetection(video: Bool? = nil) {
         guard let d = detectedApp else { return }
         FloatingPanels.shared.hideMeetingPrompt()
-        let title = MicUsage.meetingTitle(d.pid)
-        Task { await start(appName: d.name, bundleID: d.bundleID, auto: true, title: title, video: video) }
+        let pid = d.pid
+        Task {
+            let title = await Task.detached(priority: .userInitiated) { MicUsage.meetingTitle(pid) }.value
+            await start(appName: d.name, bundleID: d.bundleID, auto: true, title: title, video: video, pid: pid)
+        }
     }
 
     // MARK: Controls while recording
@@ -397,7 +429,8 @@ final class MeetingRecorder {
     }
 
     /// Starts recording. `auto` = started for a detected call, so it stops by itself when the call ends.
-    func start(appName: String = "", bundleID: String? = nil, auto: Bool = false, title: String? = nil, space: Space? = nil, video: Bool? = nil) async {
+    func start(appName: String = "", bundleID: String? = nil, auto: Bool = false, title: String? = nil, space: Space? = nil, video: Bool? = nil,
+               pid: pid_t? = nil) async {
         guard current == nil, let container else { return }
         lastError = nil
         guard await MicRecorder.requestAccess() else {
@@ -427,8 +460,20 @@ final class MeetingRecorder {
         let slides = Self.captureSlides ? meeting.folder.appendingPathComponent("slides", isDirectory: true) : nil
         videoProblem = nil
         do {
-            try await capture.start(audioURL: meeting.systemURL, videoURL: videoURL, slidesFolder: slides, appBundleID: bundleID,
-                                    wholeScreen: Self.wholeScreen || bundleID == nil)
+            // Screen capture can stall (permission dialogs, a busy WindowServer). Give it 8 seconds, then
+            // carry on with the mic only instead of leaving Shadow stuck.
+            let screenHint = pid.flatMap { ActiveScreen.screen(ofApp: $0) } ?? ActiveScreen.current
+            let displayID = (screenHint.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+            let systemURL = meeting.systemURL
+            let whole = Self.wholeScreen || bundleID == nil
+            let started = await Self.withTimeout(8) {
+                try await capture.start(audioURL: systemURL, videoURL: videoURL, slidesFolder: slides, appBundleID: bundleID,
+                                        wholeScreen: whole, preferredDisplay: displayID)
+            }
+            if let failure = started {
+                if case CaptureTimeout.timedOut = failure { Task.detached { await capture.stop() } }
+                throw failure
+            }
             meeting.hasSystemAudio = true
             meeting.hasVideo = wantsVideo
             videoOn = wantsVideo
@@ -498,6 +543,26 @@ final class MeetingRecorder {
         try? container.mainContext.save()
     }
 
+    enum CaptureTimeout: Error, LocalizedError {
+        case timedOut
+        var errorDescription: String? { "Screen & system audio didn’t start in time, so only your mic is recorded." }
+    }
+
+    /// Runs `work`; returns nil on success, the error on failure, or `.timedOut` after `seconds`.
+    /// Doesn't wait for `work` to notice the timeout, so a stuck system call can't hold the caller.
+    nonisolated static func withTimeout(_ seconds: Double, _ work: @escaping @Sendable () async throws -> Void) async -> Error? {
+        await withCheckedContinuation { (cont: CheckedContinuation<Error?, Never>) in
+            let once = ResumeOnce(cont)
+            Task {
+                do { try await work(); once.resume(nil) } catch { once.resume(error) }
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(seconds))
+                once.resume(CaptureTimeout.timedOut)
+            }
+        }
+    }
+
     private func defaultTitle(appName: String) -> String {
         let time = Date().formatted(date: .abbreviated, time: .shortened)
         let app = MicUsage.knownCallApps.first(where: { $0.value == appName })?.value ?? appName
@@ -514,6 +579,20 @@ final class MeetingRecorder {
             m.status = "transcribing"
             Task { await MeetingProcessor.process(m, context: context) }
         }
+    }
+}
+
+/// Resumes a continuation exactly once, whichever side finishes first.
+final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cont: CheckedContinuation<Error?, Never>?
+    init(_ c: CheckedContinuation<Error?, Never>) { cont = c }
+    func resume(_ value: Error?) {
+        lock.lock()
+        let c = cont
+        cont = nil
+        lock.unlock()
+        c?.resume(returning: value)
     }
 }
 
