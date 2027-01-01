@@ -1,4 +1,5 @@
 import SwiftUI
+import EventKit
 import SwiftData
 
 /// Settings live inside the main window, in Shadow's own layout (no macOS settings window).
@@ -56,6 +57,7 @@ struct SettingsView: View {
                 case .meetings:
                     MeetingSettings()
                     EtiquetteSettings()
+                    CalendarSettings()
                     SpeechSettings()
                     OverlaySettings()
                 case .dictation:
@@ -132,6 +134,55 @@ struct EtiquetteSettings: View {
             SettingRow(title: "Never record", detail: "Meeting titles containing any of these words (comma separated) are never offered for notes, e.g. 1:1, HR, interview.") {
                 TextField("1:1, HR, interview", text: $never).textFieldStyle(.shadow).frame(width: 220)
             }
+        }
+    }
+}
+
+/// Optional, read-only Mac Calendar link. Off by default; no accounts are connected.
+struct CalendarSettings: View {
+    @State private var link = CalendarLink.shared
+    @AppStorage("calendarEnabled") private var enabled = false
+    @State private var asking = false
+
+    var body: some View {
+        SettingsGroup(title: "Calendar (optional)") {
+            SettingSwitchRow(title: "Read my Mac Calendar",
+                             detail: "Names recordings after the event in progress and shows your next meeting on Today. Read-only: Shadow never changes events and doesn't connect to any account. It only sees calendars the Calendar app already shows.",
+                             isOn: Binding(get: { enabled }, set: { on in
+                                 enabled = on
+                                 if on && !link.hasAccess { ask() }
+                             }))
+            if enabled {
+                Hairline()
+                SettingRow(title: "Access", detail: accessDetail) {
+                    if link.hasAccess {
+                        Pill(text: "Allowed", color: Theme.accentText)
+                    } else if link.status == .notDetermined {
+                        Button(asking ? "Asking…" : "Allow") { ask() }.buttonStyle(.shadowPrimarySmall).disabled(asking)
+                    } else {
+                        Button("Open System Settings") { link.openPrivacySettings() }.buttonStyle(.shadowSecondarySmall)
+                    }
+                }
+                if let next = link.next() {
+                    Hairline()
+                    SettingRow(title: "Next event Shadow sees", detail: "\(next.title) · \(next.start.formatted(date: .abbreviated, time: .shortened))") { EmptyView() }
+                }
+            }
+        }
+        .onAppear { link.refreshStatus() }
+    }
+
+    private var accessDetail: String {
+        if link.hasAccess { return "Shadow can read event titles and times." }
+        if link.status == .notDetermined { return "macOS will ask once." }
+        return "Access was turned off. Allow Shadow under Privacy & Security → Calendars."
+    }
+
+    private func ask() {
+        asking = true
+        Task {
+            await link.requestAccess()
+            asking = false
         }
     }
 }

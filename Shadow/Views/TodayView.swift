@@ -21,7 +21,7 @@ struct TodayView: View {
         decisions.filter(\.isReviewDue).sorted { ($0.reviewDate ?? .distantFuture) < ($1.reviewDate ?? .distantFuture) }
     }
     private var needsYou: Int { pending.count + due.count + captured.count + reviews.count }
-    private var likely: LikelyMeeting? { MeetingPatterns.likelyNext(meetings) }
+    private var upcoming: UpcomingMeeting? { NextMeeting.find(meetings) }
     private var recent: [Meeting] { Array(meetings.filter { $0.status != "recording" }.prefix(3)) }
 
     var body: some View {
@@ -77,24 +77,28 @@ struct TodayView: View {
     // MARK: Cards
 
     private var nextMeetingCard: some View {
-        TodayCard(title: MeetingRecorder.shared.isRecording ? "In a meeting" : "Likely next meeting", icon: "waveform") {
+        TodayCard(title: MeetingRecorder.shared.isRecording ? "In a meeting" : (upcoming?.fromCalendar == true ? "Next meeting" : "Likely next meeting"),
+                  icon: "waveform") {
             if MeetingRecorder.shared.isRecording {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Recording now. Notes, your promises and decisions appear here when it ends.")
                         .font(.sBodyS).foregroundStyle(Theme.gray)
                     Button("Open Meetings") { nav.go(.meetings) }.buttonStyle(.shadowSecondarySmall)
                 }
-            } else if let likely {
+            } else if let upcoming {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(likely.title).font(.sTitleM).foregroundStyle(Theme.ink).lineLimit(1)
-                        Text("Usually \(likely.date.formatted(.dateTime.weekday(.wide).hour().minute())) · learned from your recordings")
-                            .font(.sCaption).foregroundStyle(Theme.gray)
+                        Text(upcoming.title).font(.sTitleM).foregroundStyle(Theme.ink).lineLimit(1)
+                        Text(upcoming.whenText).font(.sCaption).foregroundStyle(Theme.gray)
                     }
-                    LastTimeBrief(meeting: likely.last, tasks: tasks, decisions: decisions, limit: 3)
+                    if let last = upcoming.last {
+                        LastTimeBrief(meeting: last, tasks: tasks, decisions: decisions, limit: 3)
+                    } else {
+                        Text("No earlier recording of this meeting yet.").font(.sCaption).foregroundStyle(Theme.muted)
+                    }
                 }
             } else {
-                TodayEmpty(text: "After a couple of recordings of the same meeting, Shadow learns when it usually happens and shows last time's decisions and open promises here.")
+                TodayEmpty(text: "After a couple of recordings of the same meeting, Shadow learns when it usually happens and shows last time's decisions and open promises here. You can also turn on the read-only Calendar link in Settings → Meetings.")
             }
         }
     }

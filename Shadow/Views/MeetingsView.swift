@@ -22,6 +22,22 @@ struct MeetingsView: View {
 
     private var selected: Meeting? { meetings.first { $0.id == selectedID } ?? meetings.first }
 
+    /// Today · This week · Earlier, newest first.
+    private struct MeetingGroup: Identifiable { var id: String; var items: [Meeting] }
+
+    private var groups: [MeetingGroup] {
+        let cal = Calendar.current
+        let weekStart = cal.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+        var today: [Meeting] = [], week: [Meeting] = [], earlier: [Meeting] = []
+        for m in meetings {
+            if cal.isDateInToday(m.startedAt) { today.append(m) }
+            else if m.startedAt >= weekStart { week.append(m) }
+            else { earlier.append(m) }
+        }
+        return [MeetingGroup(id: "Today", items: today), MeetingGroup(id: "This week", items: week),
+                MeetingGroup(id: "Earlier", items: earlier)].filter { !$0.items.isEmpty }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             sidebar
@@ -73,12 +89,20 @@ struct MeetingsView: View {
                     if let current = recorder.current {
                         MeetingCard(meeting: current, selected: true, live: true)
                     }
-                    ForEach(meetings) { m in
-                        MeetingCard(meeting: m, selected: recorder.current == nil && selected?.id == m.id, live: false)
-                            .onTapGesture { selectedID = m.id }
-                            .shadowContextMenu {
-                                Button(role: .destructive) { delete(m) } label: { Label("Delete meeting", systemImage: "trash") }
-                            }
+                    if recorder.current == nil && search.isEmpty, let next = NextMeeting.find(all) {
+                        UpNextCard(next: next)
+                    }
+                    ForEach(groups) { group in
+                        Text(group.id.uppercased()).font(.sLabel).foregroundStyle(Theme.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 8).padding(.horizontal, 4)
+                        ForEach(group.items) { m in
+                            MeetingCard(meeting: m, selected: recorder.current == nil && selected?.id == m.id, live: false)
+                                .onTapGesture { selectedID = m.id }
+                                .shadowContextMenu {
+                                    Button(role: .destructive) { delete(m) } label: { Label("Delete meeting", systemImage: "trash") }
+                                }
+                        }
                     }
                 }
                 .padding(12)
@@ -116,6 +140,29 @@ struct MeetingsView: View {
         Audit.log(context, kind: "meeting", detail: "Deleted meeting “\(m.title)”", space: m.space)
         context.delete(m)
         try? context.save()
+    }
+}
+
+/// What's coming up, with last time's decisions and your open promises.
+private struct UpNextCard: View {
+    var next: UpcomingMeeting
+    @Query private var tasks: [TaskItem]
+    @Query private var decisions: [Decision]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(next.fromCalendar ? "UP NEXT" : "LIKELY NEXT").font(.sLabel).foregroundStyle(Theme.accentText)
+            Text(next.title).font(.sBodyStrong).foregroundStyle(Theme.ink).lineLimit(2)
+            Text(next.whenText).font(.sCaption).foregroundStyle(Theme.gray)
+            if let last = next.last {
+                Hairline().padding(.vertical, 4)
+                LastTimeBrief(meeting: last, tasks: tasks, decisions: decisions, limit: 2)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.accentSoft.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1))
     }
 }
 
@@ -325,6 +372,7 @@ struct MeetingDetailView: View {
     @State private var tab = "Notes"
     @State private var player = MeetingPlayer()
     @State private var transcriptSearch = ""
+    @State private var refresh = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -389,6 +437,7 @@ struct MeetingDetailView: View {
                 .padding(.horizontal, 10).frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bg))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+                if meeting.notes != nil { followUpMenu }
                 moreMenu
             }
             PillTabs(options: tabs, selection: $tab, title: { $0 }, count: { t in
@@ -408,6 +457,23 @@ struct MeetingDetailView: View {
         if !meeting.slideFiles.isEmpty { t.append("Slides") }
         t.append("Your notes")
         return t
+    }
+
+    /// Copies a ready recap (summary, decisions, next steps, open questions) to paste in Slack or email.
+    private var followUpMenu: some View {
+        Menu {
+            Button { copyToClipboard(MeetingFollowUp.text(meeting, style: .slack)) } label: { Label("Recap for Slack", systemImage: "number") }
+            Button { copyToClipboard(MeetingFollowUp.text(meeting, style: .email)) } label: { Label("Recap for email", systemImage: "envelope") }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "paperplane").font(.system(size: 11, weight: .semibold))
+                Text("Follow up").font(.sBodySStrong)
+            }
+            .foregroundStyle(Theme.bg)
+            .padding(.horizontal, 12).frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.ink))
+        }
+        .help("Copy a recap to send after the meeting")
     }
 
     private var moreMenu: some View {
@@ -470,16 +536,26 @@ struct MeetingDetailView: View {
     // MARK: Notes tab
 
     @ViewBuilder private var notesTab: some View {
+        let _ = refresh
         if let n = meeting.notes {
             if !n.summary.isEmpty {
                 Card("Summary") {
                     Text(n.summary).font(.sBody).foregroundStyle(Theme.ink).textSelection(.enabled).lineSpacing(3)
                 }
             }
-            if !n.actions.isEmpty {
-                Card("Action items", subtitle: "Add the ones that are yours to Tasks.") {
+            let mine = n.actions.filter { Commitments.isMine($0) }
+            let others = n.actions.filter { !Commitments.isMine($0) }
+            if !mine.isEmpty {
+                Card("Your commitments", subtitle: "Promises Shadow heard you make. Keep the real ones; they land in Commitments with their due date.") {
                     VStack(spacing: 12) {
-                        ForEach(n.actions) { a in actionRow(a) }
+                        ForEach(mine) { a in actionRow(a, mine: true) }
+                    }
+                }
+            }
+            if !others.isEmpty {
+                Card("Other people’s actions", subtitle: "For the recap. Add one to Commitments if you’re following it up.") {
+                    VStack(spacing: 12) {
+                        ForEach(others) { a in actionRow(a, mine: false) }
                     }
                 }
             }
@@ -535,8 +611,9 @@ struct MeetingDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func actionRow(_ a: MeetingAction) -> some View {
+    private func actionRow(_ a: MeetingAction, mine: Bool) -> some View {
         let added = a.taskID.flatMap { id in tasks.first { $0.id == id } }
+        let dismissed = Commitments.dismissed.contains(a.id.uuidString)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: added?.isDone == true ? "checkmark.circle.fill" : "circle")
@@ -550,9 +627,16 @@ struct MeetingDetailView: View {
                 }
                 Spacer(minLength: 8)
                 if added != nil {
-                    Pill(text: "In Tasks", color: Theme.accentText)
+                    Pill(text: "In Commitments", color: Theme.accentText)
+                } else if mine && dismissed {
+                    Button("Not mine · undo") { Commitments.dismissed.remove(a.id.uuidString); refresh += 1 }.buttonStyle(.shadowGhostSmall)
+                } else if mine {
+                    HStack(spacing: 8) {
+                        Button("Not mine") { Commitments.dismissed.insert(a.id.uuidString); refresh += 1 }.buttonStyle(.shadowGhostSmall)
+                        Button { keep(a) } label: { Label("Keep", systemImage: "checkmark") }.buttonStyle(.shadowPrimarySmall)
+                    }
                 } else {
-                    Button { addAction(a) } label: { Label("Add to tasks", systemImage: "plus") }.buttonStyle(.shadowSecondarySmall)
+                    Button { keep(a) } label: { Label("Add", systemImage: "plus") }.buttonStyle(.shadowSecondarySmall)
                 }
             }
             if let q = a.quote { quoteLine(q, time: a.time, verified: a.verified) }
@@ -731,6 +815,11 @@ struct MeetingDetailView: View {
     }
 
     // MARK: Actions
+
+    private func keep(_ a: MeetingAction) {
+        Commitments.confirm(Commitments.Pending(action: a, meeting: meeting), context: context)
+        refresh += 1
+    }
 
     private func addAction(_ a: MeetingAction) {
         guard var notes = meeting.notes, let i = notes.actions.firstIndex(where: { $0.id == a.id }) else { return }

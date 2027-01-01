@@ -406,7 +406,8 @@ final class MeetingRecorder {
         }
         let context = container.mainContext
         let spaceValue = space ?? Space(rawValue: UserDefaults.standard.string(forKey: "currentSpace") ?? "work") ?? .work
-        let name = title ?? defaultTitle(appName: appName)
+        // A calendar event in progress names the meeting best (only when the optional Calendar link is on).
+        let name = CalendarLink.shared.current()?.title ?? title ?? defaultTitle(appName: appName)
         let meeting = Meeting(title: name, space: spaceValue, appName: appName)
         context.insert(meeting)
 

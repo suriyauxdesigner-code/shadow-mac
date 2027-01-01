@@ -207,6 +207,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Personal use";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Shadow listens only when you start meeting notes or dictation. Audio stays on this Mac.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Only if you turn on the Calendar link: Shadow reads event titles and times to name recordings and show your next meeting. It never changes your calendar.";
 				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "Shadow collects new screenshots from your Desktop into the screenshot inbox.";
 				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Shadow reads documents you choose to add.";
 				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "Shadow reads documents you choose to add.";
@@ -240,6 +241,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Personal use";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Shadow listens only when you start meeting notes or dictation. Audio stays on this Mac.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Only if you turn on the Calendar link: Shadow reads event titles and times to name recordings and show your next meeting. It never changes your calendar.";
 				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "Shadow collects new screenshots from your Desktop into the screenshot inbox.";
 				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Shadow reads documents you choose to add.";
 				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "Shadow reads documents you choose to add.";

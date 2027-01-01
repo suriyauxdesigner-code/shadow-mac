@@ -225,7 +225,7 @@ final class FloatingPanels {
     /// screen corner stays put, so a pill at the bottom-left opens up and to the right.
     func resizePill(expanded: Bool) {
         guard let pill else { return }
-        let size = expanded ? NSSize(width: 400, height: 520) : NSSize(width: 300, height: 56)
+        let size = expanded ? NSSize(width: 400, height: 560) : NSSize(width: 300, height: 56)
         let old = pill.frame
         let visible = (pill.screen ?? NSScreen.main)?.visibleFrame ?? old
         let anchorRight = old.midX > visible.midX
@@ -380,8 +380,13 @@ private struct MeetingPromptView: View {
                     Image(systemName: "waveform").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.accentText)
                         .frame(width: 34, height: 34).background(Circle().fill(Theme.accentSoft))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(appName) is using your mic").font(.sBodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
-                        Text("Take notes for this call? No bot joins.").font(.sCaption).foregroundStyle(Theme.gray)
+                        if let event = CalendarLink.shared.current() {
+                            Text(event.title).font(.sBodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                            Text("\(appName) is using your mic · take notes? No bot joins.").font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
+                        } else {
+                            Text("\(appName) is using your mic").font(.sBodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                            Text("Take notes for this call? No bot joins.").font(.sCaption).foregroundStyle(Theme.gray)
+                        }
                     }
                     Spacer()
                 }
@@ -409,6 +414,10 @@ private struct MeetingPromptView: View {
 
 private struct RecordingPill: View {
     @State private var recorder = MeetingRecorder.shared
+    @Query(sort: \Meeting.startedAt, order: .reverse) private var meetings: [Meeting]
+    @Query private var tasks: [TaskItem]
+    @Query private var decisions: [Decision]
+    @State private var showBrief = true
     @State private var expanded = false
     @State private var pinned = false
     @State private var collapseTask: Task<Void, Never>?
@@ -424,6 +433,25 @@ private struct RecordingPill: View {
                     Hairline().padding(.horizontal, -14)
                     VStack(alignment: .leading, spacing: 12) {
                         RecordingControls(compact: true)
+                        if let last = lastTime {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Button { withAnimation(.easeOut(duration: 0.15)) { showBrief.toggle() } } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "clock.arrow.circlepath").font(.system(size: 11)).foregroundStyle(Theme.accentText)
+                                        Text("Last time this met").font(.sCaptionStrong).foregroundStyle(Theme.gray)
+                                        Spacer()
+                                        Image(systemName: showBrief ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.muted)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                if showBrief {
+                                    LastTimeBrief(meeting: last, tasks: tasks, decisions: decisions, limit: 2)
+                                }
+                            }
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.soft))
+                        }
                         HStack {
                             Text("Live transcript").font(.sCaptionStrong).foregroundStyle(Theme.gray)
                             Spacer()
@@ -499,6 +527,12 @@ private struct RecordingPill: View {
                 .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
                 .help(expanded ? "Close the live panel" : "Open the live panel · drag anywhere to move")
         }
+    }
+
+    /// The previous recording of this same meeting, so you walk in knowing what was promised.
+    private var lastTime: Meeting? {
+        guard let current = recorder.current else { return nil }
+        return NextMeeting.lastTime(of: current.title, in: meetings.filter { $0.id != current.id }, before: current.startedAt)
     }
 
     private func setExpanded(_ value: Bool) {

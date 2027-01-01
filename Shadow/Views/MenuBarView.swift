@@ -180,12 +180,14 @@ struct MenuBarView: View {
             situationCard(label: "WRITING NOTES", title: m.title.isEmpty ? "Meeting" : m.title,
                           line: m.statusDetail.isEmpty ? "On this Mac. You'll get a notification when it's done." : m.statusDetail,
                           button: nil) {}
-        } else if let likely = MeetingPatterns.likelyNext(meetings) {
+        } else if let next = NextMeeting.find(meetings) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("LIKELY NEXT").font(.sLabel).foregroundStyle(Theme.gray)
-                Text("\(likely.title) · usually \(likely.date.formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
+                Text(next.fromCalendar ? "NEXT MEETING" : "LIKELY NEXT").font(.sLabel).foregroundStyle(Theme.gray)
+                Text("\(next.title) · \(next.shortWhen)")
                     .font(.sBodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
-                LastTimeBrief(meeting: likely.last, tasks: tasks, decisions: decisions, limit: 2)
+                if let last = next.last {
+                    LastTimeBrief(meeting: last, tasks: tasks, decisions: decisions, limit: 2)
+                }
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
