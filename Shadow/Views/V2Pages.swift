@@ -208,13 +208,13 @@ struct WeeklyUpdateView: View {
     /// Private weekly numbers. Nothing leaves the Mac.
     private var yourWeek: some View {
         HStack(spacing: 16) {
-            stat("\(held.count)", "meetings", detail: meetingMinutes > 0 ? "\(meetingMinutes / 60)h \(meetingMinutes % 60)m" : nil)
-            stat("\(done.count)", "commitments done", detail: done.isEmpty ? nil : "\(onTime) on time")
-            stat("\(decided.count)", "decisions")
+            statTile("\(held.count)", "meetings", detail: meetingMinutes > 0 ? "\(meetingMinutes / 60)h \(meetingMinutes % 60)m" : nil)
+            statTile("\(done.count)", "commitments done", detail: done.isEmpty ? nil : "\(onTime) on time")
+            statTile("\(decided.count)", "decisions")
         }
     }
 
-    private func stat(_ value: String, _ label: String, detail: String?) -> some View {
+    private func statTile(_ value: String, _ label: String, detail: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(value).font(.sDisplay).foregroundStyle(Theme.ink)
             Text(label).font(.sCaption).foregroundStyle(Theme.gray)

@@ -65,7 +65,7 @@ struct ShadowApp: App {
                 .tint(Theme.accent)
                 .overlayHost()
         } label: {
-            Image(systemName: MeetingRecorder.shared.isRecording ? "record.circle.fill" : "circle.hexagongrid.fill")
+            MenuBarLabel()
         }
         .menuBarExtraStyle(.window)
     }
@@ -102,6 +102,8 @@ enum Startup {
         await numberDecisions(container.mainContext)
         await DemoSeeder.shared.seedIfNeeded()
         await V2Migration.runIfNeeded(container.mainContext)
+        await MenuBarStatus.shared.start()
+        await FollowThrough.shared.start()
         // v2: the Figma helper and Screenshot inbox pages are gone, so their watchers no longer run.
         Updater.shared.checkInBackground()
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])

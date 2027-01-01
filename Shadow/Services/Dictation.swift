@@ -138,6 +138,11 @@ final class DictationController {
         }
     }
 
+    /// Start or finish dictation into the front app (menu bar "Dictate").
+    func toggle() {
+        if case .listening = phase { finish() } else if !isActive { start(rewrite: false) }
+    }
+
     /// Dictate straight into a note inside Shadow.
     func dictateInto(_ handler: @escaping (String) -> Void) {
         if case .listening = phase { finish(); return }

@@ -273,7 +273,11 @@ struct TasksView: View {
         let someday = open.filter { !$0.isOverdue && !$0.isDueToday && !$0.isPlanned(on: today) && $0.dueDate == nil }
         if !overdue.isEmpty { out.append(TaskGroup(title: "Overdue", tint: Theme.redText, items: overdue)) }
         if !todayItems.isEmpty { out.append(TaskGroup(title: "Today", tint: Theme.accentText, items: todayItems)) }
-        if !upcoming.isEmpty { out.append(TaskGroup(title: "Upcoming", tint: Theme.blue, items: upcoming)) }
+        let weekEnd = Calendar.current.date(byAdding: .day, value: 7, to: today) ?? today
+        let thisWeek = upcoming.filter { ($0.dueDate ?? .distantFuture) < weekEnd }
+        let later = upcoming.filter { ($0.dueDate ?? .distantFuture) >= weekEnd }
+        if !thisWeek.isEmpty { out.append(TaskGroup(title: "This week", tint: Theme.blue, items: thisWeek)) }
+        if !later.isEmpty { out.append(TaskGroup(title: "Later", tint: Theme.gray, items: later)) }
         if !someday.isEmpty { out.append(TaskGroup(title: "No due date", tint: Theme.gray, items: someday)) }
         if !done.isEmpty { out.append(TaskGroup(title: "Done", tint: Theme.accentText, items: done)) }
         return out
@@ -284,7 +288,7 @@ struct TasksView: View {
         let groups = sections
         if groups.isEmpty {
             EmptyState(icon: "checklist", title: emptyTitle,
-                       message: "Add a task above, plan your day on Home, or add tasks from a document in the Library.")
+                       message: "Add one above, or keep the promises Shadow hears in your meetings (they show on Today).")
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -305,14 +309,17 @@ struct TasksView: View {
                             }
                             .padding(.leading, 4)
                             if title != "Done" || showDone || filter == .done {
-                                VStack(spacing: 2) {
+                                VStack(spacing: 0) {
                                     ForEach(items) { task in
-                                        TaskRow(task: task, selected: task.id == selectedID) { selectedID = task.id }
+                                        CommitmentRow(task: task)
+                                            .padding(.horizontal, 16)
+                                            .background(task.id == selectedID ? Theme.soft : .clear)
+                                            .onTapGesture { selectedID = task.id }
                                     }
                                 }
-                                .padding(8)
-                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
-                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
+                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                         }
                     }

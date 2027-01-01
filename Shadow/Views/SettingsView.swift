@@ -52,8 +52,10 @@ struct SettingsView: View {
                 switch section {
                 case .general:
                     GeneralSettings()
+                    YouSettings()
                 case .meetings:
                     MeetingSettings()
+                    EtiquetteSettings()
                     SpeechSettings()
                     OverlaySettings()
                 case .dictation:
@@ -84,6 +86,51 @@ struct SettingsView: View {
             if Section(rawValue: sectionRaw) == nil {
                 let map = ["speech": "meetings", "capture": "dictation", "figma": "general", "data": "privacy", "demo": "privacy"]
                 sectionRaw = map[sectionRaw] ?? Section.general.rawValue
+            }
+        }
+    }
+}
+
+/// Who you are (to spot your promises) and the end-of-day nudge.
+struct YouSettings: View {
+    @AppStorage("myName") private var name = ""
+    @AppStorage("nudgeEnabled") private var nudge = true
+    @AppStorage("nudgeHour") private var hour = 17
+
+    var body: some View {
+        SettingsGroup(title: "You") {
+            SettingRow(title: "Your name", detail: "As people say it in meetings. Shadow uses it to tell your promises from other people's.") {
+                TextField("e.g. Suriya", text: $name).textFieldStyle(.shadow).frame(width: 200)
+            }
+            Hairline()
+            SettingSwitchRow(title: "End-of-day nudge", detail: "A notification on weekdays: what you promised today, what's due tomorrow, what's overdue.", isOn: $nudge)
+            if nudge {
+                Hairline()
+                SettingRow(title: "Nudge time", detail: nil) {
+                    PillTabs(options: [16, 17, 18, 19], selection: $hour, title: { "\($0):00" })
+                }
+            }
+        }
+    }
+}
+
+/// Recording etiquette: consent line and meetings never to record.
+struct EtiquetteSettings: View {
+    @AppStorage("consentLine") private var line = RecordingEtiquette.consentLine
+    @AppStorage("neverRecord") private var never = ""
+
+    var body: some View {
+        SettingsGroup(title: "Recording etiquette") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Consent line").font(.sBodyStrong).foregroundStyle(Theme.ink)
+                Text("Copy it from the menu bar or the floating pill and paste it in the meeting chat. Recording laws and company rules vary; ask when in doubt.")
+                    .font(.sCaption).foregroundStyle(Theme.gray)
+                TextEditor(text: $line).font(.sBodyS).frame(height: 64).editorBox(minHeight: 64)
+            }
+            .padding(.vertical, 12)
+            Hairline()
+            SettingRow(title: "Never record", detail: "Meeting titles containing any of these words (comma separated) are never offered for notes, e.g. 1:1, HR, interview.") {
+                TextField("1:1, HR, interview", text: $never).textFieldStyle(.shadow).frame(width: 220)
             }
         }
     }

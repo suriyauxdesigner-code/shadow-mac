@@ -1,397 +1,371 @@
 import SwiftUI
 import SwiftData
 
+/// Today: what needs you now. Likely next meeting with last time's brief, promises due,
+/// things to confirm from meetings, and reviews due. Everything else lives on its own page.
 struct TodayView: View {
     let space: Space
     @Environment(\.modelContext) private var context
-    @Query(sort: \TaskItem.createdAt) private var allTasks: [TaskItem]
-    @Query private var days: [DayEntry]
+    @Environment(\.overlay) private var overlay
+    @Query(sort: \Meeting.startedAt, order: .reverse) private var meetings: [Meeting]
+    @Query(sort: \TaskItem.createdAt, order: .reverse) private var tasks: [TaskItem]
+    @Query(sort: \Decision.createdAt, order: .reverse) private var decisions: [Decision]
+    @State private var nav = AppNav.shared
 
-    @State private var planText = ""
-    @State private var logText = ""
-    @State private var busySummary = false
-    @State private var busyWeekly = false
-    @State private var weeklySheet: TextSheetItem?
-    @State private var error: String?
-    @State private var carriedMessage: String?
-    @FocusState private var planFocused: Bool
-    @Query private var docs: [StoredDocument]
-
-    private var today: Date { Calendar.current.startOfDay(for: .now) }
-
-    private var todaysTasks: [TaskItem] {
-        allTasks.filter { $0.spaceRaw == space.rawValue && $0.isPlanned(on: today) }
-            .sorted { ($0.isDone ? 1 : 0, $0.priority.rank) < ($1.isDone ? 1 : 0, $1.priority.rank) }
+    private var pending: [Commitments.Pending] { Commitments.pending(meetings) }
+    private var due: [TaskItem] {
+        tasks.filter(Commitments.isDueSoon).sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
     }
-
-    private var suggestions: [TaskItem] {
-        allTasks.filter { $0.spaceRaw == space.rawValue && !$0.isDone && !$0.isPlanned(on: today) }
-            .sorted { a, b in
-                let ua = a.isOverdue || a.isDueToday, ub = b.isOverdue || b.isDueToday
-                if ua != ub { return ua }
-                return a.priority.rank < b.priority.rank
-            }
-            .prefix(8).map { $0 }
+    private var captured: [Decision] { decisions.filter(\.needsCheck) }
+    private var reviews: [Decision] {
+        decisions.filter(\.isReviewDue).sorted { ($0.reviewDate ?? .distantFuture) < ($1.reviewDate ?? .distantFuture) }
     }
-
-    private var entry: DayEntry? {
-        days.first { $0.spaceRaw == space.rawValue && Calendar.current.isDate($0.day, inSameDayAs: today) }
-    }
-
-    private var greeting: String {
-        let hour = Calendar.current.component(.hour, from: .now)
-        switch hour {
-        case 5..<12: return "Good morning"
-        case 12..<17: return "Good afternoon"
-        default: return "Good evening"
-        }
-    }
+    private var needsYou: Int { pending.count + due.count + captured.count + reviews.count }
+    private var likely: LikelyMeeting? { MeetingPatterns.likelyNext(meetings) }
+    private var recent: [Meeting] { Array(meetings.filter { $0.status != "recording" }.prefix(3)) }
 
     var body: some View {
+        let _ = refreshTick
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .top, spacing: 24) {
-                    heroCard.frame(maxWidth: .infinity)
-                    weekCard.frame(width: 400)
+                PageHeaderBar(title: greeting, subtitle: subtitle) {
+                    Button { FloatingPanels.shared.toggleQuickCapture() } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bolt.fill").font(.system(size: 12, weight: .semibold))
+                            Text("Capture").font(.sBodyStrong)
+                        }
+                        .foregroundStyle(Theme.bg)
+                        .padding(.horizontal, 16).frame(height: 36)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ink))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Capture a promise, decision or note (⌘N)")
+                }
+
+                SetupChecklist()
+
+                HStack(alignment: .top, spacing: 16) {
+                    nextMeetingCard
+                    dueCard
                 }
                 .fixedSize(horizontal: false, vertical: true)
 
-                if let error { ErrorBanner(message: error) { self.error = nil } }
-
-                SetupChecklist()
-                HomeDecisions(space: space)
-
-                HStack(alignment: .top, spacing: 24) {
-                    VStack(spacing: 24) {
-                        planCard
-                        todayList
-                    }
-                    .frame(maxWidth: .infinity)
-                    VStack(spacing: 24) {
-                        suggestionsCard
-                        logCard
-                        TodayExtras(space: space)
-                    }
-                    .frame(width: 340)
-                }
-
-                summaryCard
+                if !pending.isEmpty || !captured.isEmpty { toConfirmCard }
+                if !reviews.isEmpty { reviewsCard }
+                if !recent.isEmpty { recentCard }
             }
             .pageFrame(PageWidth.standard)
         }
-        .navActions(.focusPlan, perform: { planFocused = true })
-        .shadowSheet(item: $weeklySheet, width: 620) { item in
-            TextResultSheet(title: "Weekly update draft", text: item.text)
+    }
+
+    private var greeting: String {
+        let h = Calendar.current.component(.hour, from: .now)
+        let part = h < 12 ? "Good morning" : (h < 17 ? "Good afternoon" : "Good evening")
+        let first = Commitments.myName.split(separator: " ").first.map(String.init) ?? ""
+        return first.isEmpty ? part : "\(part), \(first)"
+    }
+
+    private var subtitle: String {
+        let date = Date().formatted(.dateTime.weekday(.wide).day().month(.wide))
+        switch needsYou {
+        case 0: return "\(date) · Nothing needs you right now"
+        case 1: return "\(date) · 1 thing needs you"
+        default: return "\(date) · \(needsYou) things need you"
         }
     }
 
-    // MARK: Hero (Figma Home: date dot, two-line headline, stats, actions)
+    // MARK: Cards
 
-    private var openInSpace: Int { allTasks.filter { $0.spaceRaw == space.rawValue && !$0.isDone }.count }
-    private var docsInSpace: Int { docs.filter { $0.spaceRaw == space.rawValue }.count }
-
-    private var headline2: String {
-        let open = todaysTasks.filter { !$0.isDone }.count
-        if todaysTasks.isEmpty { return "Let’s plan your day." }
-        if open == 0 { return "All done for today." }
-        return open == 1 ? "1 task left today." : "\(open) tasks left today."
-    }
-
-    private func plural(_ n: Int, _ word: String) -> String { n == 1 ? "1 \(word)" : "\(n) \(word)s" }
-
-    private var heroCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Circle().fill(Theme.accent).frame(width: 7, height: 7)
-                Text("\(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide))) · \(space.title) space")
-                    .font(.sBodyS).foregroundStyle(Theme.ink)
-            }
-            .padding(.bottom, 16)
-            Group {
-                Text("\(greeting), Suriya.")
-                Text(headline2)
-            }
-            .font(.custom("InstrumentSans-Medium", size: 40))
-            .tightTracking(40, percent: -2.5)
-            .foregroundStyle(Theme.ink)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            Text("\(plural(openInSpace, "open task")) · \(plural(docsInSpace, "document")) in your library · \(plural(entry?.logLines.count ?? 0, "log note")) today")
-                .font(.sBodyS).foregroundStyle(Theme.gray)
-                .padding(.top, 16)
-            HStack(spacing: 8) {
-                Button { planFocused = true } label: { Label("Plan your day", systemImage: "plus") }
-                    .buttonStyle(.shadowPrimary)
-                Button { AppNav.shared.go(.library, action: docsInSpace == 0 ? .importDocument : nil) } label: { Label(docsInSpace > 0 ? "Library · \(docsInSpace)" : "Add documents", systemImage: "books.vertical") }
-                    .buttonStyle(.shadowSecondary)
-                Button { AppNav.shared.go(.notes, action: .newNote) } label: { Label("New note", systemImage: "square.and.pencil") }
-                    .buttonStyle(.shadowSecondary)
-                Button { AppNav.shared.showPalette = true } label: { Label("Search", systemImage: "magnifyingglass") }
-                    .buttonStyle(.shadowGhost)
-            }
-            .padding(.top, 24)
-        }
-        .padding(32)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
-    }
-
-    // Last 7 days of ticked tasks (Figma "Decision health" card style).
-    private var weekCounts: [(String, Int)] {
-        let cal = Calendar.current
-        return (0..<7).reversed().map { back in
-            let day = cal.date(byAdding: .day, value: -back, to: today) ?? today
-            let n = allTasks.filter { $0.spaceRaw == space.rawValue && $0.isDone && cal.isDate($0.completedAt ?? .distantPast, inSameDayAs: day) }.count
-            return (day.formatted(.dateTime.weekday(.abbreviated)), n)
-        }
-    }
-
-    private var weekCard: some View {
-        let counts = weekCounts
-        let total = counts.reduce(0) { $0 + $1.1 }
-        let maxValue = max(counts.map { $0.1 }.max() ?? 0, 1)
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("This week").font(.sBodyS).foregroundStyle(Theme.gray)
-                Spacer()
-                Button("Updates") { AppNav.shared.go(.updates) }
-                    .buttonStyle(.plain)
-                    .font(.sBodySStrong)
-                    .foregroundStyle(Theme.accentText)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(total)").font(.custom("InstrumentSans-Medium", size: 44)).tightTracking(44, percent: -3).foregroundStyle(Theme.ink)
-                Text(total == 1 ? "task done in 7 days" : "tasks done in 7 days").font(.sBodyS).foregroundStyle(Theme.gray)
-            }
-            .padding(.top, 12)
-            Spacer(minLength: 12)
-            HStack(alignment: .bottom, spacing: 12) {
-                ForEach(Array(counts.enumerated()), id: \.offset) { index, item in
-                    VStack(spacing: 8) {
-                        Text("\(item.1)").font(.sCaption).foregroundStyle(Theme.gray)
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(item.1 == 0 ? Theme.accent.opacity(0.25) : Theme.accent)
-                            .frame(height: item.1 == 0 ? 3 : max(10, CGFloat(item.1) / CGFloat(maxValue) * 90))
-                        Text(index == counts.count - 1 ? "Today" : item.0).font(.sCaption).foregroundStyle(Theme.muted)
+    private var nextMeetingCard: some View {
+        TodayCard(title: MeetingRecorder.shared.isRecording ? "In a meeting" : "Likely next meeting", icon: "waveform") {
+            if MeetingRecorder.shared.isRecording {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Recording now. Notes, your promises and decisions appear here when it ends.")
+                        .font(.sBodyS).foregroundStyle(Theme.gray)
+                    Button("Open Meetings") { nav.go(.meetings) }.buttonStyle(.shadowSecondarySmall)
+                }
+            } else if let likely {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(likely.title).font(.sTitleM).foregroundStyle(Theme.ink).lineLimit(1)
+                        Text("Usually \(likely.date.formatted(.dateTime.weekday(.wide).hour().minute())) · learned from your recordings")
+                            .font(.sCaption).foregroundStyle(Theme.gray)
                     }
-                    .frame(maxWidth: .infinity)
+                    LastTimeBrief(meeting: likely.last, tasks: tasks, decisions: decisions, limit: 3)
                 }
-            }
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.accentSoft))
-    }
-
-    // MARK: Plan
-
-    private var planCard: some View {
-        Card("Plan your day", subtitle: "One task per line. Shortcuts work here too: !high *hard ~1h #tag +Project") {
-            TextEditor(text: $planText)
-                .focused($planFocused)
-                .editorBox(minHeight: 96)
-                .overlay(alignment: .topLeading) {
-                    if planText.isEmpty {
-                        Text("e.g.\nFinish Expenses empty states\nReview Pulse PRD v3\nDesign sync at 3pm")
-                            .font(.sBody).foregroundStyle(Theme.muted).padding(.horizontal, 15).padding(.vertical, 10).allowsHitTesting(false)
-                    }
-                }
-            HStack {
-                Button {
-                    addPlan()
-                } label: {
-                    Label("Add to today", systemImage: "plus")
-                }
-                .buttonStyle(.shadowPrimary)
-                .disabled(Assistant.parsePlan(planText).isEmpty)
-                .keyboardShortcut(.return, modifiers: .command)
-                Text("⌘↩").font(.sCaption).foregroundStyle(Theme.muted)
-            }
-        }
-    }
-
-    private func addPlan() {
-        let titles = Assistant.parsePlan(planText)
-        for title in titles {
-            if let task = TaskService.makeTask(from: title, space: space, origin: "plan", context: context) {
-                task.plannedFor = today
-            }
-        }
-        Audit.log(context, kind: "plan", detail: "Planned \(titles.count) task(s) for today", space: space)
-        planText = ""
-    }
-
-    // MARK: Today's list
-
-    private var todayList: some View {
-        let done = todaysTasks.filter(\.isDone).count
-        return Card("Today’s tasks", subtitle: todaysTasks.isEmpty ? "Nothing planned yet." : "\(done) of \(todaysTasks.count) done") {
-            if !todaysTasks.isEmpty {
-                ProgressBar(value: Double(done) / Double(max(todaysTasks.count, 1)))
-                ForEach(todaysTasks) { task in
-                    TaskRow(task: task)
-                }
-            }
-        }
-    }
-
-    // MARK: Suggestions
-
-    private var suggestionsCard: some View {
-        Card("Open tasks you could add", subtitle: "From your documents and earlier plans") {
-            if suggestions.isEmpty {
-                Text("No open tasks waiting. Tasks you add from documents in the Library show up here.")
-                    .font(.sBodyS).foregroundStyle(Theme.gray)
             } else {
-                ForEach(suggestions) { task in
-                    HStack(alignment: .top) {
+                TodayEmpty(text: "After a couple of recordings of the same meeting, Shadow learns when it usually happens and shows last time's decisions and open promises here.")
+            }
+        }
+    }
+
+    private var dueCard: some View {
+        TodayCard(title: due.isEmpty ? "Due" : "Due · \(due.count)", icon: "checkmark.circle", action: ("All commitments", { nav.go(.tasks) })) {
+            if due.isEmpty {
+                TodayEmpty(text: "Nothing due today. Promises you make in meetings land here with their due date.")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(due.prefix(6)) { t in CommitmentRow(task: t) }
+                }
+            }
+        }
+    }
+
+    private var toConfirmCard: some View {
+        TodayCard(title: "To confirm · \(pending.count + captured.count)", icon: "tray",
+                  subtitle: "Shadow heard these in your meetings. Keep what's right; the rest disappears.") {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(pending.prefix(8)) { p in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "checkmark.circle").font(.system(size: 14)).foregroundStyle(Theme.muted).frame(width: 16).padding(.top, 2)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(task.title).font(.sBodyS).lineLimit(2)
-                            HStack(spacing: 8) {
-                                PriorityBadge(priority: task.priority)
-                                DueChip(task: task)
-                                if let source = task.sourceTitle {
-                                    Text(source).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
-                                }
+                            Text(p.action.title).font(.sBodyS).foregroundStyle(Theme.ink)
+                            Text(["Promise", p.meeting.title, p.action.due.map { "due \($0)" }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.sCaption).foregroundStyle(Theme.gray)
+                            if let q = p.action.quote, !q.isEmpty {
+                                Text("“\(q)”").font(.sCaption).foregroundStyle(Theme.muted).lineLimit(2)
                             }
                         }
                         Spacer()
-                        Button {
-                            task.plannedFor = today
-                        } label: {
-                            Image(systemName: "plus.circle")
+                        Button("Dismiss") { Commitments.dismiss(p); refresh() }.buttonStyle(.shadowGhostSmall)
+                        Button("Keep") {
+                            Commitments.confirm(p, context: context)
+                            overlay?.showToast("Added to Commitments")
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Theme.accent)
-                        .help("Add to today")
+                        .buttonStyle(.shadowSecondarySmall)
                     }
+                    .padding(.vertical, 12)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
                 }
-            }
-        }
-    }
-
-    // MARK: Log
-
-    private var logCard: some View {
-        Card("Work log", subtitle: "Quick notes about what you did. These go into your summary.") {
-            HStack {
-                TextField("e.g. Handed off filter states to dev", text: $logText)
-                    .textFieldStyle(.shadow)
-                    .onSubmit(addLog)
-                Button("Log", action: addLog).disabled(logText.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            if let lines = entry?.logLines, !lines.isEmpty {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line).font(.sBodyS).frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }
-    }
-
-    private func addLog() {
-        let text = logText.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return }
-        let entry = self.entry ?? {
-            let e = DayEntry(day: today, space: space)
-            context.insert(e)
-            return e
-        }()
-        entry.logLines.append("\(Date.now.formatted(date: .omitted, time: .shortened)) · \(text)")
-        logText = ""
-    }
-
-    // MARK: Summary
-
-    private var summaryCard: some View {
-        Card("End of day", subtitle: "A summary built only from your ticked tasks, open tasks and log notes.") {
-            HStack(spacing: 12) {
-                Button {
-                    Task { await writeSummary() }
-                } label: {
-                    if busySummary { ProgressView().controlSize(.small) } else { Label("Write today’s summary", systemImage: "sparkles") }
-                }
-                .buttonStyle(.shadowPrimary)
-                .disabled(busySummary || (todaysTasks.isEmpty && (entry?.logLines.isEmpty ?? true)))
-
-                Button("Move unfinished to tomorrow") { carryOver() }
-                    .buttonStyle(.shadowSecondary)
-                    .disabled(todaysTasks.allSatisfy(\.isDone))
-
-                Button {
-                    Task { await writeWeekly() }
-                } label: {
-                    if busyWeekly { ProgressView().controlSize(.small) } else { Label("Weekly update draft", systemImage: "calendar.badge.clock") }
-                }
-                .buttonStyle(.shadowSecondary)
-                .disabled(busyWeekly)
-
-                if let carriedMessage { Text(carriedMessage).font(.sCaption).foregroundStyle(Theme.gray) }
-            }
-            if let summary = entry?.summary, !summary.isEmpty {
-                Text(summary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Theme.soft))
-                HStack {
-                    Button("Copy summary") { copyToClipboard(summary) }
-                    if let at = entry?.summaryAt {
-                        Text("Written \(at.formatted(date: .omitted, time: .shortened))").font(.sCaption).foregroundStyle(Theme.gray)
+                ForEach(captured.prefix(6)) { d in
+                    Button { nav.openDecision(d.id) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "signpost.right").font(.system(size: 13)).foregroundStyle(Theme.muted).frame(width: 16)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(d.displayTitle).font(.sBodyS).foregroundStyle(Theme.ink).lineLimit(1)
+                                Text("Decision · \(d.capturedFrom.isEmpty ? "from a meeting" : d.capturedFrom) · check it reads right")
+                                    .font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                        }
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
                 }
             }
         }
     }
 
-    private func writeSummary() async {
-        busySummary = true
-        error = nil
-        do {
-            let done = todaysTasks.filter(\.isDone)
-            let open = todaysTasks.filter { !$0.isDone }
-            let text = try await Assistant.daySummary(done: done, open: open, log: entry?.logLines ?? [], space: space)
-            let entry = self.entry ?? {
-                let e = DayEntry(day: today, space: space)
-                context.insert(e)
-                return e
-            }()
-            entry.summary = text
-            entry.summaryAt = Date()
-            Audit.log(context, kind: "summary", detail: "Wrote end-of-day summary", space: space)
-        } catch {
-            self.error = error.localizedDescription
+    private var reviewsCard: some View {
+        TodayCard(title: "Reviews due · \(reviews.count)", icon: "clock", action: ("All decisions", { nav.go(.decisions) })) {
+            VStack(spacing: 0) {
+                ForEach(reviews.prefix(5)) { d in
+                    Button { nav.openDecision(d.id) } label: {
+                        HStack(spacing: 12) {
+                            Text(d.displayID).font(.sMono).foregroundStyle(Theme.gray).frame(width: 64, alignment: .leading)
+                            Text(d.displayTitle).font(.sBodyS).foregroundStyle(Theme.ink).lineLimit(1)
+                            Spacer()
+                            if let r = d.reviewDate {
+                                Text(r < .now ? "Overdue" : r.formatted(.dateTime.day().month(.abbreviated)))
+                                    .font(.sCaption).foregroundStyle(r < .now ? Theme.redText : Theme.gray)
+                            }
+                        }
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+                }
+            }
         }
-        busySummary = false
     }
 
-    private func carryOver() {
-        guard let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today) else { return }
-        let open = todaysTasks.filter { !$0.isDone }
-        open.forEach { $0.plannedFor = tomorrow }
-        carriedMessage = "Moved \(open.count) task(s) to tomorrow."
+    private var recentCard: some View {
+        TodayCard(title: "Recent meetings", icon: "waveform", action: ("All meetings", { nav.go(.meetings) })) {
+            VStack(spacing: 0) {
+                ForEach(recent) { m in
+                    Button { nav.openMeeting(m.id) } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(m.title.isEmpty ? "Meeting" : m.title).font(.sBodyS).foregroundStyle(Theme.ink).lineLimit(1)
+                                Text(m.startedAt.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                                    .font(.sCaption).foregroundStyle(Theme.gray)
+                            }
+                            Spacer()
+                            Text(statusText(m)).font(.sCaption).foregroundStyle(m.notes == nil ? Theme.orange : Theme.accentText)
+                        }
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+                }
+            }
+        }
     }
 
-    private func writeWeekly() async {
-        busyWeekly = true
-        error = nil
-        let calendar = Calendar.current
-        let weekStart = calendar.date(byAdding: .day, value: -6, to: today) ?? today
-        let done = allTasks.filter { $0.spaceRaw == space.rawValue && $0.isDone && ($0.completedAt ?? .distantPast) >= weekStart }
-        var byDay: [(Date, [TaskItem])] = []
-        for offset in 0..<7 {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: weekStart) else { continue }
-            byDay.append((day, done.filter { calendar.isDate($0.completedAt ?? .distantPast, inSameDayAs: day) }))
+    private func statusText(_ m: Meeting) -> String {
+        switch m.status {
+        case "transcribing": return "Transcribing…"
+        case "writing": return "Writing notes…"
+        default:
+            guard let n = m.notes else { return "No notes yet" }
+            let mine = n.actions.filter(Commitments.isMine).count
+            return "Notes ready" + (mine > 0 ? " · \(mine) promise\(mine == 1 ? "" : "s")" : "")
         }
-        let open = allTasks.filter { $0.spaceRaw == space.rawValue && !$0.isDone }
-        do {
-            weeklySheet = TextSheetItem(text: try await Assistant.weeklyUpdate(byDay: byDay, open: open))
-        } catch {
-            self.error = error.localizedDescription
+    }
+
+    /// Dismissing changes UserDefaults, not the store, so nudge the view.
+    @State private var refreshTick = 0
+    private func refresh() { refreshTick += 1 }
+}
+
+// MARK: - Shared pieces
+
+/// Card used on Today: label row, optional one-line explanation, content.
+struct TodayCard<Content: View>: View {
+    var title: String
+    var icon: String
+    var subtitle: String? = nil
+    var action: (String, () -> Void)? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Theme.gray)
+                Text(title.uppercased()).font(.sLabel).foregroundStyle(Theme.gray)
+                Spacer()
+                if let action { Button(action.0, action: action.1).buttonStyle(.shadowGhostSmall) }
+            }
+            if let subtitle { Text(subtitle).font(.sCaption).foregroundStyle(Theme.gray) }
+            content
+            Spacer(minLength: 0)
         }
-        busyWeekly = false
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1))
     }
 }
+
+struct TodayEmpty: View {
+    var text: String
+    var body: some View {
+        Text(text).font(.sBodyS).foregroundStyle(Theme.gray).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One commitment: tick it off, see where it came from, copy it out.
+struct CommitmentRow: View {
+    @Bindable var task: TaskItem
+    var compact = false
+    @Environment(\.modelContext) private var context
+    @Environment(\.overlay) private var overlay
+    @State private var hover = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Button { TaskService.toggleDone(task, context: context) } label: {
+                Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15)).foregroundStyle(task.isDone ? Theme.accent : Theme.muted)
+            }
+            .buttonStyle(.plain)
+            .help(task.isDone ? "Mark as not done" : "Mark as done")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(task.title).font(compact ? .sBodyS : .sBodyS).foregroundStyle(task.isDone ? Theme.gray : Theme.ink)
+                    .strikethrough(task.isDone).lineLimit(2)
+                let meta = [task.sourceTitle.map { s in task.sourceUnit == "Meeting" ? s : s }, dueText].compactMap { $0 }.filter { !$0.isEmpty }
+                if !meta.isEmpty {
+                    Text(meta.joined(separator: " · ")).font(.sCaption)
+                        .foregroundStyle(Commitments.isOverdue(task) ? Theme.redText : Theme.gray).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if hover && !compact {
+                Menu {
+                    Button("Copy for Jira") { copy(Commitments.jiraText(task), "Copied for Jira") }
+                    Button("Copy as Slack message") { copy(Commitments.slackText(task), "Copied for Slack") }
+                    Button("Copy as email") { copy(Commitments.emailText(task), "Copied as an email") }
+                    MenuDivider()
+                    Button("Snooze to tomorrow") { Commitments.snooze(task, days: 1) }
+                    Button("Snooze a week") { Commitments.snooze(task, days: 7) }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(Theme.gray)
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                }
+                .help("Copy or snooze")
+            }
+        }
+        .padding(.vertical, compact ? 8 : 12)
+        .overlay(alignment: .bottom) { if !compact { Rectangle().fill(Theme.line).frame(height: 1) } }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+    }
+
+    private var dueText: String? {
+        guard let d = task.dueDate else { return nil }
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "due today" }
+        if cal.isDateInTomorrow(d) { return "due tomorrow" }
+        if d < cal.startOfDay(for: .now) { return "overdue since \(d.formatted(.dateTime.weekday(.abbreviated)))" }
+        return "due \(d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))"
+    }
+
+    private func copy(_ text: String, _ toast: String) {
+        copyToClipboard(text)
+        overlay?.showToast(toast)
+    }
+}
+
+/// What happened last time in this meeting: decisions, your open promises, open questions.
+struct LastTimeBrief: View {
+    var meeting: Meeting
+    var tasks: [TaskItem]
+    var decisions: [Decision]
+    var limit = 4
+    @State private var nav = AppNav.shared
+
+    private var decided: [Decision] { decisions.filter { $0.meetingID == meeting.id } }
+    private var openMine: [TaskItem] { tasks.filter { !$0.isDone && $0.sourceTitle == meeting.title && $0.sourceUnit == "Meeting" } }
+    private var questions: [String] { (meeting.notes?.questions ?? []).map(\.text) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("LAST TIME · \(meeting.startedAt.formatted(.dateTime.day().month(.abbreviated)).uppercased())")
+                .font(.sLabel).foregroundStyle(Theme.gray)
+            if decided.isEmpty && openMine.isEmpty && questions.isEmpty {
+                Text("No decisions or open promises from last time.").font(.sCaption).foregroundStyle(Theme.gray)
+            }
+            ForEach(decided.prefix(limit)) { d in
+                line(icon: "signpost.right.fill", text: "Decided: \(d.displayTitle)", tint: Theme.ink) { nav.openDecision(d.id) }
+            }
+            ForEach(openMine.prefix(limit)) { t in
+                line(icon: "circle", text: "Your promise: \(t.title)", tint: Commitments.isOverdue(t) ? Theme.redText : Theme.gray) { nav.go(.tasks) }
+            }
+            ForEach(questions.prefix(2), id: \.self) { q in
+                line(icon: "questionmark.circle", text: "Open question: \(q)", tint: Theme.gray) { nav.openMeeting(meeting.id) }
+            }
+        }
+    }
+
+    private func line(icon: String, text: String, tint: Color, open: @escaping () -> Void) -> some View {
+        Button(action: open) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: icon).font(.system(size: 11)).foregroundStyle(tint).frame(width: 14)
+                Text(text).font(.sBodyS).foregroundStyle(Theme.ink).lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Shared sheet (used by Notes)
 
 struct TextSheetItem: Identifiable {
     let id = UUID()

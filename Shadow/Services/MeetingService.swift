@@ -181,7 +181,21 @@ final class MeetingRecorder {
 
     var isRecording: Bool { current != nil }
 
-    static var detectEnabled: Bool { UserDefaults.standard.object(forKey: "meetingDetect") as? Bool ?? true }
+    static var detectEnabled: Bool {
+        guard UserDefaults.standard.object(forKey: "meetingDetect") as? Bool ?? true else { return false }
+        // Menu bar → Pause detection (1 hour or until tomorrow).
+        let until = UserDefaults.standard.double(forKey: "detectionPausedUntil")
+        return until == 0 || Date().timeIntervalSince1970 > until
+    }
+
+    static func pauseDetection(until date: Date?) {
+        UserDefaults.standard.set(date?.timeIntervalSince1970 ?? 0, forKey: "detectionPausedUntil")
+    }
+
+    static var detectionPausedUntil: Date? {
+        let t = UserDefaults.standard.double(forKey: "detectionPausedUntil")
+        return t > Date().timeIntervalSince1970 ? Date(timeIntervalSince1970: t) : nil
+    }
     static var autoStart: Bool { UserDefaults.standard.bool(forKey: "meetingAutoStart") }
     static var autoStop: Bool { UserDefaults.standard.object(forKey: "meetingAutoStop") as? Bool ?? true }
     static var recordScreen: Bool { UserDefaults.standard.bool(forKey: "meetingRecordScreen") }
@@ -226,6 +240,13 @@ final class MeetingRecorder {
             return
         }
         if detectedApp?.pid == user.pid { return }
+        // Settings → Recording etiquette → Never record.
+        let words = (UserDefaults.standard.string(forKey: "neverRecord") ?? "")
+            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        if !words.isEmpty, let title = MicUsage.meetingTitle(user.pid)?.lowercased(), words.contains(where: title.contains) {
+            dismissedPIDs.insert(user.pid)
+            return
+        }
         detectedApp = user
         if Self.autoStart {
             Task { await start(appName: user.name, bundleID: user.bundleID, auto: true) }

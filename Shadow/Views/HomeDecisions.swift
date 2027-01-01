@@ -95,30 +95,35 @@ struct SetupChecklist: View {
 
     var body: some View {
         let list = steps
-        let remaining = list.filter { !$0.done }.count
-        if !dismissed && remaining > 0 {
-            Card("Finish setting up Shadow",
-                 subtitle: "\(list.count - remaining) of \(list.count) done" + (LocalSigner.runningIsLocallySigned ? " · allow these once — updates keep them" : ""),
-                 trailing: {
-                Button("Hide") { dismissed = true }.buttonStyle(.shadowGhostSmall)
-            }) {
+        let remaining = list.filter { !$0.done }
+        if !dismissed && !remaining.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    ForEach(list) { s in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                Image(systemName: s.done ? "checkmark.circle.fill" : "circle").foregroundStyle(s.done ? Theme.accent : Theme.muted)
-                                Text(s.title).font(.sBodySStrong)
-                            }
-                            Text(s.detail).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                            Spacer(minLength: 0)
-                            if !s.done { Button(s.button, action: s.action).buttonStyle(.shadowSecondarySmall) }
+                    Text("Finish setting up").font(.sBodyStrong).foregroundStyle(Theme.ink)
+                    ProgressBar(value: Double(list.count - remaining.count) / Double(max(list.count, 1)))
+                        .frame(width: 120)
+                    Text("\(list.count - remaining.count) of \(list.count)" + (LocalSigner.runningIsLocallySigned ? " · allow these once, updates keep them" : ""))
+                        .font(.sCaption).foregroundStyle(Theme.gray)
+                    Spacer()
+                    Button("Hide") { dismissed = true }.buttonStyle(.shadowGhostSmall)
+                }
+                // Only what's left, one compact row each.
+                VStack(spacing: 0) {
+                    ForEach(remaining) { s in
+                        HStack(spacing: 12) {
+                            Image(systemName: "circle").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                            Text(s.title).font(.sBodySStrong).foregroundStyle(Theme.ink)
+                            Text(s.detail).font(.sCaption).foregroundStyle(Theme.gray).lineLimit(1)
+                            Spacer()
+                            Button(s.button, action: s.action).buttonStyle(.shadowSecondarySmall)
                         }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(s.done ? Theme.accentSoft : Theme.soft))
+                        .padding(.vertical, 8)
                     }
                 }
             }
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1))
             .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in tick += 1 }
         }
     }

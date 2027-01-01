@@ -427,6 +427,9 @@ private struct RecordingPill: View {
                         HStack {
                             Text("Live transcript").font(.sCaptionStrong).foregroundStyle(Theme.gray)
                             Spacer()
+                            Button("Copy consent line") { copyToClipboard(RecordingEtiquette.consentLine) }
+                                .buttonStyle(.shadowGhostSmall)
+                                .help("A short line to paste in the meeting chat")
                             Button(pinned ? "Unpin" : "Keep open") { pinned.toggle() }.buttonStyle(.shadowGhostSmall)
                         }
                         LiveTranscriptList(maxHeight: .infinity)
@@ -504,42 +507,91 @@ private struct RecordingPill: View {
     }
 }
 
-/// Global quick capture (⌃⌥N by default): task, note or feedback from anywhere.
+/// The one capture box (⌘N in Shadow, ⌃⌥N anywhere). Type or dictate; Shadow suggests whether it's a
+/// commitment, a decision or a note, and you can switch before saving.
+enum CaptureKind: String, CaseIterable {
+    case commitment = "Commitment", decision = "Decision", note = "Note"
+
+    var icon: String {
+        switch self {
+        case .commitment: return "checkmark.circle"
+        case .decision: return "signpost.right"
+        case .note: return "note.text"
+        }
+    }
+
+    /// Plain-language rules, instant and on this Mac.
+    static func guess(_ text: String) -> CaptureKind {
+        let t = " " + text.lowercased() + " "
+        let decided = [" we decided", " decided ", " decision:", " going with ", " agreed ", " we'll go with", " final call", " approved "]
+        if decided.contains(where: t.contains) { return .decision }
+        let promise = [" i'll ", " i will ", " i’ll ", " need to ", " todo", " to do:", " follow up", " send ", " share ", " review ",
+                       " by monday", " by tuesday", " by wednesday", " by thursday", " by friday", " by tomorrow", " by eod", " remind me", "!", "^"]
+        if promise.contains(where: t.contains) { return .commitment }
+        return .note
+    }
+}
+
 private struct QuickCaptureView: View {
     @Environment(\.modelContext) private var context
-    @AppStorage("currentSpace") private var spaceRaw = Space.work.rawValue
-    @State private var kind = "Task"
     @State private var text = ""
-    @State private var screen = ""
+    @State private var chosen: CaptureKind?
+    @State private var dictating = false
     @FocusState private var focused: Bool
 
-    private var space: Space { Space(rawValue: spaceRaw) ?? .work }
+    private var kind: CaptureKind { chosen ?? CaptureKind.guess(text) }
 
     var body: some View {
         PanelCard {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    PillTabs(options: ["Task", "Note", "Feedback"], selection: $kind, title: { $0 })
-                    Spacer()
-                    PillTabs(options: Space.allCases, selection: Binding(get: { space }, set: { spaceRaw = $0.rawValue }), title: { $0.title })
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "bolt.fill").font(.system(size: 13)).foregroundStyle(Theme.accentText)
+                        .frame(width: 28, height: 28).background(Circle().fill(Theme.accentSoft))
+                    TextField("Capture a promise, decision or note…", text: $text, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.sTitleM)
+                        .lineLimit(1...4)
+                        .focused($focused)
+                        .onSubmit(save)
+                        .padding(.top, 4)
+                    Button {
+                        dictating.toggle()
+                        DictationController.shared.dictateInto { heard in
+                            text = text.isEmpty ? heard : text + " " + heard
+                            dictating = false
+                        }
+                    } label: {
+                        Image(systemName: dictating ? "stop.fill" : "mic").font(.system(size: 12))
+                            .foregroundStyle(dictating ? Theme.redText : Theme.gray)
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(dictating ? Theme.redSoft : .clear))
+                            .overlay(Circle().stroke(dictating ? .clear : Theme.line, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .help(dictating ? "Stop and add what you said" : "Speak instead of typing")
                 }
-                TextField(placeholder, text: $text, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.sTitleM)
-                    .lineLimit(1...3)
-                    .focused($focused)
-                    .onSubmit(save)
-                if kind == "Feedback" {
-                    TextField("Screen or area (optional)", text: $screen).textFieldStyle(.shadow)
-                }
-                HStack {
-                    Text(kind == "Task" ? TaskService.quickAddHint : "↩ save · esc close")
-                        .font(.sCaption).foregroundStyle(Theme.muted).lineLimit(1)
+                HStack(spacing: 8) {
+                    Text("Save as").font(.sCaption).foregroundStyle(Theme.gray)
+                    ForEach(CaptureKind.allCases, id: \.self) { k in
+                        Button { chosen = k } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: k.icon).font(.system(size: 11))
+                                Text(k.rawValue).font(.sCaptionStrong)
+                            }
+                            .foregroundStyle(k == kind ? Theme.bg : Theme.ink)
+                            .padding(.horizontal, 10).frame(height: 26)
+                            .background(Capsule().fill(k == kind ? Theme.ink : Theme.soft))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if chosen == nil && !text.isEmpty {
+                        Text("suggested").font(.sCaption).foregroundStyle(Theme.muted)
+                    }
                     Spacer()
-                    Button("Close") { FloatingPanels.shared.hideQuickCapture() }.buttonStyle(.shadowGhostSmall)
                     Button("Save", action: save).buttonStyle(.shadowPrimarySmall)
                         .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+                Text(hint).font(.sCaption).foregroundStyle(Theme.muted).lineLimit(1)
             }
             .padding(16)
         }
@@ -547,29 +599,37 @@ private struct QuickCaptureView: View {
         .onExitCommand { FloatingPanels.shared.hideQuickCapture() }
     }
 
-    private var placeholder: String {
+    private var hint: String {
         switch kind {
-        case "Note": return "Write a quick note…"
-        case "Feedback": return "What did they say?"
-        default: return "What needs doing?  e.g. Fix empty state !high ^fri #lune"
+        case .commitment: return "↩ save · due dates like “by fri” or ^fri work · esc close"
+        case .decision: return "↩ save · lands in Decisions for you to add the why · esc close"
+        case .note: return "↩ save · searchable in Ask · esc close"
         }
     }
 
     private func save() {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        switch kind {
-        case "Note":
-            context.insert(Note(title: "", body: t, space: space))
-        case "Feedback":
-            context.insert(FeedbackEntry(screen: screen, comment: t, fromWho: "", space: space))
-        default:
-            _ = TaskService.makeTask(from: t, space: space, origin: "quick", context: context)
+        let saved = kind
+        switch saved {
+        case .note:
+            context.insert(Note(title: "", body: t, space: .work))
+        case .decision:
+            let d = Decision(title: t, space: .work)
+            d.origin = "capture"
+            d.needsCheck = true
+            context.insert(d)
+        case .commitment:
+            if let task = TaskService.makeTask(from: t, space: .work, origin: "quick", context: context), task.dueDate == nil {
+                if let range = t.range(of: "by ", options: [.caseInsensitive, .backwards]) {
+                    task.dueDate = Commitments.parseDue(String(t[range.upperBound...]), from: .now)
+                }
+            }
         }
         try? context.save()
         text = ""
-        screen = ""
+        chosen = nil
         FloatingPanels.shared.hideQuickCapture()
-        Notifier.post(title: "Saved to Shadow", body: "\(kind) added to \(space.title).")
+        Notifier.post(title: "Saved to Shadow", body: "\(saved.rawValue) saved.")
     }
 }
