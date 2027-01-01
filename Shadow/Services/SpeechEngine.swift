@@ -7,6 +7,15 @@ struct SpeechSegment {
     var text: String
 }
 
+/// One recognised word with its time in the audio (seconds).
+struct SpeechWord {
+    var text: String
+    var start: Double
+    var end: Double
+    /// Lowercase letters/digits only, for comparing two passes.
+    var key: String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+}
+
 /// On-device speech to text with WhisperKit (Whisper large-v3 turbo by default).
 /// The model downloads once into Application Support/Shadow/Speech and then runs offline.
 @MainActor
@@ -131,6 +140,7 @@ final class SpeechEngine {
             task: .transcribe,
             language: Self.language,
             temperature: 0,
+            temperatureFallbackCount: 2,
             usePrefillPrompt: true,
             detectLanguage: Self.language == nil,
             skipSpecialTokens: true,
@@ -141,7 +151,7 @@ final class SpeechEngine {
         let results = try await pipe.transcribe(audioPath: url.path, decodeOptions: options)
         var out: [SpeechSegment] = []
         for result in results {
-            for seg in result.segments {
+            for seg in result.segments where Self.isReal(seg) {
                 let text = Self.clean(seg.text)
                 if text.isEmpty { continue }
                 out.append(SpeechSegment(start: Double(seg.start), end: Double(seg.end), text: text))
@@ -158,6 +168,7 @@ final class SpeechEngine {
             task: .transcribe,
             language: Self.language,
             temperature: 0,
+            temperatureFallbackCount: 2,
             usePrefillPrompt: true,
             detectLanguage: Self.language == nil,
             skipSpecialTokens: true,
@@ -166,7 +177,7 @@ final class SpeechEngine {
         let results = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
         var out: [SpeechSegment] = []
         for result in results {
-            for seg in result.segments {
+            for seg in result.segments where Self.isReal(seg) {
                 let text = Self.clean(seg.text)
                 if text.isEmpty { continue }
                 out.append(SpeechSegment(start: Double(seg.start), end: Double(seg.end), text: text))
@@ -175,12 +186,72 @@ final class SpeechEngine {
         return out.sorted { $0.start < $1.start }
     }
 
+    /// Words with timings, for live dictation. Weak or made-up segments are dropped.
+    func transcribeWords(samples: [Float]) async throws -> [SpeechWord] {
+        guard let pipe else { throw SpeechError.notReady }
+        let options = DecodingOptions(
+            verbose: false,
+            task: .transcribe,
+            language: Self.language,
+            temperature: 0,
+            temperatureFallbackCount: 1,
+            usePrefillPrompt: true,
+            detectLanguage: Self.language == nil,
+            skipSpecialTokens: true,
+            withoutTimestamps: false,
+            wordTimestamps: true
+        )
+        let results = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
+        var out: [SpeechWord] = []
+        for result in results {
+            for seg in result.segments where Self.isReal(seg) && !Self.clean(seg.text).isEmpty {
+                for w in seg.words ?? [] {
+                    let text = w.word.replacingOccurrences(of: "<\\|[^|]*\\|>", with: "", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if text.isEmpty { continue }
+                    out.append(SpeechWord(text: text, start: Double(w.start), end: Double(w.end)))
+                }
+            }
+        }
+        return Self.dropRepeats(out.sorted { $0.start < $1.start })
+    }
+
+    /// Whisper invents text on silence or noise; those segments have tell-tale scores.
+    nonisolated static func isReal(_ seg: TranscriptionSegment) -> Bool {
+        if seg.compressionRatio > 2.4 { return false }                          // looping / repeated text
+        if seg.avgLogprob < -1.1 { return false }                               // the model was guessing
+        if seg.noSpeechProb > 0.55 && seg.avgLogprob < -0.6 { return false }    // mostly silence
+        return true
+    }
+
+    /// Collapses a word or short phrase repeated back-to-back three or more times ("I I I", "and then and then and then").
+    nonisolated static func dropRepeats(_ words: [SpeechWord]) -> [SpeechWord] {
+        var out: [SpeechWord] = []
+        for w in words {
+            out.append(w)
+            for n in 1...4 where out.count >= n * 3 {
+                let a = out.suffix(n).map(\.key)
+                let b = out.dropLast(n).suffix(n).map(\.key)
+                let c = out.dropLast(2 * n).suffix(n).map(\.key)
+                if a == b && b == c && !a.joined().isEmpty { out.removeLast(n); break }
+            }
+        }
+        return out
+    }
+
     nonisolated static func clean(_ text: String) -> String {
         var t = text.replacingOccurrences(of: "<\\|[^|]*\\|>", with: "", options: .regularExpression)
         t = t.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Whisper sometimes outputs these on silence.
-        let junk = ["[BLANK_AUDIO]", "[Music]", "(silence)", "[ Silence ]", "Thank you.", "Thanks for watching!"]
-        if junk.contains(t) { return "" }
+        // No letters, or a bracketed note like [Music] / (laughs): not speech.
+        if t.filter({ $0.isLetter }).isEmpty { return "" }
+        if (t.hasPrefix("[") && t.hasSuffix("]")) || (t.hasPrefix("(") && t.hasSuffix(")")) { return "" }
+        // Things Whisper says on silence (learned from YouTube subtitles).
+        let key = t.lowercased().filter { $0.isLetter || $0 == " " }.trimmingCharacters(in: .whitespaces)
+        let junk: Set<String> = ["thank you", "thank you very much", "thanks for watching", "thank you for watching",
+                                 "please subscribe", "like and subscribe", "subscribe", "you", "bye", "bye bye",
+                                 "subtitles by the amaraorg community", "transcription by castingwords"]
+        if junk.contains(key) { return "" }
+        if key.hasPrefix("subtitles by") || key.hasPrefix("captions by") || key.contains("amaraorg") { return "" }
         return t
     }
 }

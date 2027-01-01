@@ -54,6 +54,11 @@ final class DictationController {
     private var liveSamples: [Float] = []
     private var liveBusy = false
     private var typed = ""
+    /// Live: what the last pass heard after the committed point (buffer time), and where committed words end.
+    private var liveHyp: [SpeechWord] = []
+    private var committedUntil: Double = 0
+    private var lastRunSamples = 0
+    private var typedKeys: [String] = []
     static var live: Bool { UserDefaults.standard.object(forKey: "dictationLive") as? Bool ?? true }
     static var tidyAfter: Bool { UserDefaults.standard.object(forKey: "dictationTidyAfter") as? Bool ?? true }
 
@@ -179,12 +184,16 @@ final class DictationController {
             liveText = ""
             typed = ""
             liveSamples = []
+            liveHyp = []
+            typedKeys = []
+            committedUntil = 0
+            lastRunSamples = 0
             // Live typing needs Accessibility. Without it, dictate normally and leave the text on the clipboard.
             liveActive = !rewrite && noteTarget == nil && Self.live && TextInserter.isTrusted
             if liveActive {
                 rec.fileSink?.keepLive = true
                 liveTimer?.invalidate()
-                liveTimer = Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { _ in
+                liveTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
                     MainActor.assumeIsolated { DictationController.shared.liveTick() }
                 }
             }
@@ -206,28 +215,51 @@ final class DictationController {
 
     // MARK: Live typing
 
+    /// Live typing, "local agreement" style: the growing audio is transcribed again and again, and a word
+    /// is typed only once two passes in a row agree on it. Typed audio is dropped so each pass stays short,
+    /// which keeps up with fast speech. Words at the moving edge are never typed from a single guess.
     private func liveTick() {
         guard liveActive, let rec = recorder else { return }
         liveSamples.append(contentsOf: rec.fileSink?.takeLive() ?? [])
-        guard SpeechEngine.shared.isReady, !liveBusy, liveSamples.count > 16000 * 3 / 2 else { return }
+        guard SpeechEngine.shared.isReady, !liveBusy,
+              liveSamples.count > 16000,                                     // at least 1 s
+              liveSamples.count - lastRunSamples > 16000 / 2 else { return }  // 0.5 s new audio since last pass
         liveBusy = true
+        lastRunSamples = liveSamples.count
         let samples = liveSamples
         Task {
             defer { liveBusy = false }
-            guard liveActive, let segs = try? await SpeechEngine.shared.transcribe(samples: samples), !segs.isEmpty else { return }
+            guard liveActive, let words = try? await SpeechEngine.shared.transcribeWords(samples: samples) else { return }
             let total = Double(samples.count) / 16000
-            let pause = Self.rms(Array(samples.suffix(12800))) < 0.006
-            // Phrases that ended a while ago won't change any more: type them now.
-            var stable = segs.filter { $0.end < total - 1.4 }
-            if pause { stable = segs }
-            if stable.count == segs.count && !pause, stable.count > 0 { stable.removeLast() }
-            if let last = stable.last {
-                commit(stable.map(\.text).joined(separator: " "))
-                let cut = min(samples.count, Int(last.end * 16000))
-                liveSamples.removeFirst(min(cut, liveSamples.count))
+            // Only words after what's already typed (with a little overlap for timing wobble).
+            var fresh = words.filter { $0.end > committedUntil + 0.08 }
+            if let last = typedKeys.last, let first = fresh.first, first.key == last, first.start < committedUntil + 0.4 {
+                fresh.removeFirst()
             }
-            let pending = segs.filter { s in !stable.contains { $0.start == s.start } }.map(\.text).joined(separator: " ")
-            liveText = (typed.suffix(60) + (pending.isEmpty ? "" : " " + pending)).trimmingCharacters(in: .whitespaces)
+            let paused = Self.rms(Array(samples.suffix(12800))) < 0.006        // ~0.8 s of quiet
+            var agreed = 0
+            while agreed < min(fresh.count, liveHyp.count), fresh[agreed].key == liveHyp[agreed].key { agreed += 1 }
+            // Never type the last word while still talking: it's often cut in half.
+            if paused || total > 24 { agreed = fresh.count } else { agreed = min(agreed, max(0, fresh.count - 1)) }
+            if agreed > 0 {
+                let batch = Array(fresh.prefix(agreed))
+                commit(batch.map(\.text).joined(separator: " "))
+                committedUntil = batch[batch.count - 1].end
+                typedKeys.append(contentsOf: batch.map(\.key))
+                fresh.removeFirst(agreed)
+            }
+            liveHyp = fresh
+            // Keep the buffer short: drop audio that's already typed once it's more than a few seconds.
+            if committedUntil > 4, liveSamples.count > 16000 * 8 {
+                let cut = min(liveSamples.count, Int((committedUntil - 0.2) * 16000))
+                liveSamples.removeFirst(cut)
+                lastRunSamples = max(0, lastRunSamples - cut)
+                let shift = Double(cut) / 16000
+                committedUntil -= shift
+                liveHyp = liveHyp.map { SpeechWord(text: $0.text, start: $0.start - shift, end: $0.end - shift) }
+            }
+            let pending = fresh.map(\.text).joined(separator: " ")
+            liveText = (String(typed.suffix(60)) + (pending.isEmpty ? "" : " " + pending)).trimmingCharacters(in: .whitespaces)
         }
     }
 
@@ -252,7 +284,6 @@ final class DictationController {
     private func finishLive() {
         guard let recorder else { return }
         liveTimer?.invalidate()
-        liveSamples.append(contentsOf: recorder.fileSink?.takeLive() ?? [])
         recorder.stop()
         self.recorder = nil
         levelTimer?.invalidate()
@@ -262,28 +293,37 @@ final class DictationController {
         Task {
             while liveBusy { try? await Task.sleep(for: .milliseconds(100)) }
             liveActive = false
-            if liveSamples.count > 8000, let segs = try? await SpeechEngine.shared.transcribe(samples: liveSamples) {
-                commit(segs.map(\.text).joined(separator: " "))
-            }
             liveSamples = []
-            var output = typed
-            if !typed.isEmpty && Self.style != .asSpoken && Self.tidyAfter {
+            liveHyp = []
+            let words = (try? container?.mainContext.fetch(FetchDescriptor<VocabWord>())) ?? []
+            // Second pass over the whole recording: full context, your word list, silence skipped.
+            // This is the accurate version; the live text was a preview.
+            var full = ""
+            if seconds > 0.4, let segs = try? await SpeechEngine.shared.transcribe(tempURL, vocabulary: words.map(\.word)) {
+                full = Self.applyVocabulary(segs.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines), words: words)
+            }
+            let live = typed.trimmingCharacters(in: .whitespaces)
+            if full.isEmpty { full = live }
+            var output = full
+            if !full.isEmpty && Self.style != .asSpoken && Self.tidyAfter {
                 phase = .polishing
                 let system = Self.style == .polished ? Prompts.formalDictationSystem : Prompts.dictationSystem
-                if let polished = try? await AISettings.fast.chat(system: system, user: typed, json: false, numCtx: 4096),
-                   !polished.isEmpty, polished != typed.trimmingCharacters(in: .whitespaces) {
-                    let words = (try? container?.mainContext.fetch(FetchDescriptor<VocabWord>())) ?? []
-                    let fixed = Self.applyVocabulary(polished, words: words)
+                if let polished = try? await AISettings.fast.chat(system: system, user: full, json: false, numCtx: 4096) {
+                    let p = Self.stripWrapper(polished)
+                    if Self.keepsWords(original: full, polished: p) { output = Self.applyVocabulary(p, words: words) }
+                }
+            }
+            if !output.isEmpty && TextInserter.isTrusted && output != live {
+                if !typed.isEmpty {
                     TextInserter.selectBackward(typed.count)
                     try? await Task.sleep(for: .milliseconds(80))
-                    TextInserter.insert(fixed)
-                    output = fixed
                 }
+                TextInserter.insert(output)
             }
             if output.isEmpty {
                 phase = .failed("Didn’t catch anything. Try again a little closer to the mic.")
             } else if !TextInserter.isTrusted {
-                // Accessibility was switched off mid-way: keep the words safe on the clipboard.
+                // Accessibility is off: keep the words safe on the clipboard.
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(output, forType: .string)
                 phase = .done("Copied — press ⌘V to paste. (Allow Shadow in Accessibility to type it for you.)")
@@ -291,13 +331,42 @@ final class DictationController {
                 phase = .done(output)
             }
             if !output.isEmpty, let context = container?.mainContext {
-                context.insert(DictationEntry(text: output, raw: typed, mode: "dictate", appName: targetApp, seconds: seconds))
+                context.insert(DictationEntry(text: output, raw: full, mode: "dictate", appName: targetApp, seconds: seconds))
                 try? context.save()
             }
             liveText = ""
             typed = ""
+            typedKeys = []
+            committedUntil = 0
             scheduleHide()
         }
+    }
+
+    /// Removes quotes or a "Here is…:" line some models wrap around the answer.
+    static func stripWrapper(_ text: String) -> String {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let first = t.split(separator: "\n", maxSplits: 1).first, first.lowercased().hasPrefix("here"), first.hasSuffix(":") {
+            t = String(t.dropFirst(first.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if t.count > 1, t.hasPrefix("\""), t.hasSuffix("\"") { t = String(t.dropFirst().dropLast()) }
+        return t
+    }
+
+    /// The tidy step may fix punctuation, drop fillers and correct a few mis-heard words — never add content.
+    /// Rejects a rewrite that brings in new words or grows the text; the plain transcript is used instead.
+    static func keepsWords(original: String, polished: String) -> Bool {
+        func words(_ s: String) -> [String] {
+            s.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init)
+        }
+        let a = words(original), b = words(polished)
+        guard !b.isEmpty else { return false }
+        if b.count > a.count + max(2, a.count / 10) { return false }   // grew
+        if b.count < a.count / 2 { return false }                     // cut too much
+        let known = Set(a)
+        let small: Set<String> = ["a", "an", "the", "i", "i'm", "it's", "is", "are", "was", "to", "of", "and", "in", "on",
+                                  "it", "that", "we", "you", "be", "will", "would", "can", "for", "with"]
+        let added = b.filter { !known.contains($0) && !small.contains($0) }
+        return added.count <= max(2, a.count / 12)
     }
 
     private func finish() {
@@ -332,9 +401,9 @@ final class DictationController {
                 } else if Self.style != .asSpoken {
                     phase = .polishing
                     let system = Self.style == .polished ? Prompts.formalDictationSystem : Prompts.dictationSystem
-                    if let polished = try? await AISettings.fast.chat(system: system, user: raw, json: false, numCtx: 4096),
-                       !polished.isEmpty {
-                        output = Self.applyVocabulary(polished, words: words)
+                    if let polished = try? await AISettings.fast.chat(system: system, user: raw, json: false, numCtx: 4096) {
+                        let p = Self.stripWrapper(polished)
+                        if Self.keepsWords(original: raw, polished: p) { output = Self.applyVocabulary(p, words: words) }
                     }
                 }
                 if let target = noteTarget {
