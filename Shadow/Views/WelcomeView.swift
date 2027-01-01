@@ -94,7 +94,7 @@ struct WelcomeView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("What do you work on?").font(.sBodySStrong).foregroundStyle(Theme.ink)
-                FlowChips(options: Welcome.roles, selection: $role)
+                RoleChips(options: Welcome.roles, selection: $role)
                 Text("Helps Shadow word weekly updates for your kind of work.").font(.sCaption).foregroundStyle(Theme.gray)
             }
         }
@@ -144,7 +144,7 @@ struct WelcomeView: View {
 }
 
 /// Wrapping row of single-choice chips.
-struct FlowChips: View {
+struct RoleChips: View {
     var options: [String]
     @Binding var selection: String
 
